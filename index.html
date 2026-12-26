@@ -163,9 +163,6 @@
                   <div class="row">
                     <label for="keys" class="font-semibold">Private keys</label>
                     <div class="flex flex-wrap gap-2">
-                      <template x-for="c in created" :key="c.kind">
-                        <button type="button" class="btn" @click="useKey('keys', c.files[0])" x-text="'Use new ' + c.label + ' key'"></button>
-                      </template>
                       <button type="button" class="btn" :aria-pressed="showKeys" @click="showKeys = !showKeys" x-text="showKeys ? 'Hide' : 'Show'"></button>
                       <button type="button" class="btn" @click="pick('keysPicker')">Load key file</button>
                       <input x-ref="keysPicker" type="file" hidden aria-label="Load a private key file" @change="keysPicked($event, 'keys')" />
@@ -191,9 +188,6 @@
                   <div class="row">
                     <label for="recipients" class="font-semibold">Recipients (public keys)</label>
                     <div class="flex flex-wrap gap-2">
-                      <template x-for="c in created" :key="c.kind">
-                        <button type="button" class="btn" @click="useKey('recipients', c.files[1])" x-text="'Use new ' + c.label + ' key'"></button>
-                      </template>
                       <button type="button" class="btn" @click="pick('recipientsPicker')">Load key file</button>
                       <input x-ref="recipientsPicker" type="file" hidden aria-label="Load a public key file" @change="keysPicked($event, 'recipients')" />
                     </div>
@@ -325,8 +319,7 @@
                     </div>
                   </template>
                   <p class="text-sm">
-                    Save the private key now: this page forgets it. It has no passphrase, so keep the file somewhere safe. Share only the public key. Until you wipe
-                    or leave the page, Encrypt and Decrypt offer to use this key.
+                    Save the private key now: this page forgets it. It has no passphrase, so keep the file somewhere safe. Share only the public key.
                   </p>
                 </section>
               </template>
