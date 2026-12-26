@@ -29,18 +29,18 @@ export function emitDotenv(root: MapNode): string {
 export function nestMetadata(root: MapNode): MapNode {
   const items: MapNode['items'] = [];
   const meta: [string, Value][] = [];
-  const age: MapNode[] = [];
+  const keys: Record<string, MapNode[]> = { age: [], pgp: [] };
   for (const item of root.items) {
     if (item instanceof Comment || !item[0].startsWith('sops_')) {
       items.push(item);
       continue;
     }
     const key = item[0].slice(5);
-    const ageEntry = /^age__list_(\d{1,4})__map_(\w+)$/.exec(key);
-    if (ageEntry) (age[Number(ageEntry[1])] ??= new MapNode()).items.push([ageEntry[2], item[1]]);
+    const entry = /^(age|pgp)__list_(\d{1,4})__map_(\w+)$/.exec(key);
+    if (entry) (keys[entry[1]][Number(entry[2])] ??= new MapNode()).items.push([entry[3], item[1]]);
     else meta.push([key.split('__')[0], item[1]]);
   }
-  if (age.length) meta.push(['age', age.filter(Boolean)]);
+  for (const [kind, list] of Object.entries(keys)) if (list.length) meta.push([kind, list.filter(Boolean)]);
   if (meta.length) items.push(['sops', new MapNode(meta)]);
   return new MapNode(items);
 }

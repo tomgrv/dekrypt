@@ -2,9 +2,10 @@
  * Drives the built page in Chrome, with its security policy. The markup's expressions are not type-checked,
  * so any that Alpine refuses must fail here. Skipped when Chrome is not installed.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build, preview, type PreviewServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -30,6 +31,10 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
     server = await preview({ logLevel: 'error', build: { outDir }, preview: { port: 0 } });
     url = server.resolvedUrls!.local[0];
+    // A freshly installed Chrome can take over 10 seconds to show its first page, so spend that time here.
+    const first = await browser!.newPage();
+    await first.goto(url, { timeout: 45_000 });
+    await first.close();
   }, 60_000);
   afterAll(async () => {
     await browser?.close();
@@ -43,10 +48,12 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     page.on('pageerror', (e) => problems.push(e.message));
     page.on('console', (m) => problems.push(m.text()));
     await page.clock.install();
-    await page.goto(url, { waitUntil: 'networkidle' });
+    // On a slow machine the network can look idle while the script starts, before the fonts are requested.
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForLoadState('networkidle');
     requests = [];
     page.on('request', (r) => void (r.url().startsWith('blob:') || requests.push(r.url())));
-  });
+  }, 30_000);
   // Nothing reported, requested or stored, whatever the test did.
   afterEach(async () => {
     const stored = await page.evaluate(async () => [localStorage.length, sessionStorage.length, document.cookie, (await indexedDB.databases()).length]);
@@ -58,6 +65,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   const output = () => page.locator('pre');
   const mode = (name: string) => page.locator('label', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).click();
   const decryptFixture = async () => {
+    await mode('decrypt');
     await page.fill('#input', fixture('example.enc.yaml'));
     await page.fill('#keys', fixture('keys.txt'));
     await page.locator('section[aria-live] button').first().click();
@@ -65,14 +73,22 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   };
 
   it('encrypts with a generated key, then decrypts', async () => {
+    await page.selectOption('#key-type', 'age');
+    await button('generate').click();
+    await button('Reveal private key').click();
+    expect(await output().first().textContent()).toMatch(/^AGE-SECRET-KEY-1/);
+    await page.selectOption('#key-type', 'rsa');
+    await button('generate').click();
+    await button('Download rsa-public.pub').waitFor();
     await mode('encrypt');
     await page.fill('#input', 'password: page-secret\n');
     await expect.poll(() => page.locator('#format option').first().textContent()).toBe('Detect: SOPS YAML');
-    await button('Generate key pair').click();
-    await button('Reveal private key').click();
-    const key = (await page.locator('dd span.code').nth(1).textContent())!;
-    expect(key).toMatch(/^AGE-SECRET-KEY-1/);
-    await button('Add as recipient').click();
+    await page.fill('#recipients', 'nope');
+    await expect.poll(() => page.getAttribute('#recipients', 'aria-invalid')).toBe('true');
+    await page.fill('#recipients', '');
+    await button('Use new age key').click();
+    await button('Use new RSA key').click();
+    await expect.poll(() => page.getAttribute('#recipients', 'aria-invalid')).toBeNull();
     await page.fill('#regex', '(');
     await expect.poll(() => page.getAttribute('#regex', 'aria-invalid')).toBe('true');
     await page.fill('#regex', '');
@@ -84,7 +100,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await mode('decrypt');
     expect(await output().count()).toBe(0);
     await page.fill('#input', encrypted);
-    await page.fill('#keys', key);
+    await button('Use new RSA key').click();
     await button('decrypt').click();
     await output().waitFor();
     expect(await page.content()).not.toContain('page-secret');
@@ -92,19 +108,113 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     expect(await output().textContent()).toBe('password: page-secret\n');
   });
 
+  it('uses a post-quantum key, but not with other keys', async () => {
+    await page.selectOption('#key-type', 'age');
+    await button('generate').click();
+    await button('Download keys.txt').waitFor();
+    await page.selectOption('#age-format', 'pq');
+    await button('generate').click();
+    await button('Download keys-pq.txt').waitFor();
+    await mode('encrypt');
+    await page.fill('#input', 'password: page-secret\n');
+    await button('Use new post-quantum age key').click();
+    await button('encrypt').click();
+    const encrypted = (await output().textContent())!;
+    expect(encrypted).toContain('recipient: age1pq1');
+    await button('Use new age key').click();
+    await expect.poll(() => page.locator('#recipients-hint').textContent()).toContain('Do not mix');
+    await mode('decrypt');
+    await page.fill('#input', encrypted);
+    await button('Use new post-quantum age key').click();
+    await button('decrypt').click();
+    await button('Reveal').click();
+    expect(await output().textContent()).toBe('password: page-secret\n');
+  });
+
   it('loads files, downloads the result and reports errors', async () => {
     const upload = (label: string, name: string) => page.getByLabel(label).setInputFiles(join(import.meta.dirname, 'fixtures', name));
+    await mode('decrypt');
     await upload('Load the file to process', 'plain-age-binary.enc.age');
     await expect.poll(() => page.getAttribute('#input', 'placeholder')).toMatch(/^Binary file loaded/);
     await button('decrypt').click();
     await page.getByRole('alert').waitFor();
-    await upload('Load a keys.txt file', 'keys.txt');
+    await upload('Load a private key file', 'keys.txt');
     await expect.poll(() => page.getByRole('alert').count()).toBe(0);
     await expect.poll(() => page.inputValue('#keys')).toContain('AGE-SECRET-KEY-');
     await button('decrypt').click();
     const [download] = await Promise.all([page.waitForEvent('download'), button('Download').click()]);
     expect(download.suggestedFilename()).toBe('decrypted.txt');
     expect(readFileSync(await download.path(), 'utf8')).toContain('fixture-secret');
+  });
+
+  it('creates an RSA key pair that OpenSSL can sign and verify with', async () => {
+    await mode('keys');
+    await page.selectOption('#rsa-bits', '2048');
+    await button('generate').click();
+    const dir = mkdtempSync(join(tmpdir(), 'dekrypt-rsa-'));
+    try {
+      const [priv, pub, message, signature] = ['rsa-private.pem', 'rsa-public.pem', 'message', 'signature'].map((name) => join(dir, name));
+      for (const path of [priv, pub]) {
+        const [download] = await Promise.all([page.waitForEvent('download'), button(`Download ${basename(path)}`).click()]);
+        expect(download.suggestedFilename()).toBe(basename(path));
+        await download.saveAs(path);
+      }
+      writeFileSync(message, 'signed');
+      const openssl = (...args: string[]) => execFileSync('openssl', args, { encoding: 'utf8' });
+      expect(openssl('pkey', '-in', priv, '-check', '-noout')).toContain('Key is valid');
+      expect(openssl('pkey', '-in', pub, '-pubin', '-text', '-noout')).toContain('2048 bit');
+      for (const padding of ['pkcs1', 'pss']) {
+        const options = ['-sha256', '-sigopt', `rsa_padding_mode:${padding}`];
+        openssl('dgst', ...options, '-sign', priv, '-out', signature, message);
+        expect(openssl('dgst', ...options, '-verify', pub, '-signature', signature, message)).toContain('Verified OK');
+      }
+
+      const secret = readFileSync(priv, 'utf8').split('\n')[1];
+      expect(await page.content()).not.toContain(secret);
+      await button('Reveal private key').click();
+      expect(await output().first().textContent()).toBe(readFileSync(priv, 'utf8'));
+      await button('Wipe all').click();
+      await expect.poll(() => output().count()).toBe(0);
+      expect(await page.content()).not.toContain(secret);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('creates a GPG key pair that GnuPG can sign and verify with', async () => {
+    await mode('keys');
+    await page.selectOption('#rsa-format', 'gpg');
+    await page.selectOption('#rsa-bits', '2048');
+    await page.fill('#gpg-name', 'Zoé Test');
+    await page.fill('#gpg-email', 'wrong');
+    await button('generate').click();
+    expect(await page.getByRole('alert').textContent()).toContain('email');
+    await page.fill('#gpg-email', 'zoe@example.com');
+    await button('generate').click();
+    const homes = ['signer', 'verifier'].map(() => mkdtempSync(join(tmpdir(), 'dekrypt-gpg-')));
+    const gpg = (home: string, ...args: string[]) =>
+      execFileSync('gpg', ['--homedir', home, '--batch', '--status-fd', '1', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      const [signer, verifier] = homes;
+      const [message, signature] = ['message', 'signature'].map((name) => join(signer, name));
+      for (const [home, name] of [[signer, 'gpg-private.asc'], [verifier, 'gpg-public.asc']]) {
+        const [download] = await Promise.all([page.waitForEvent('download'), button(`Download ${name}`).click()]);
+        await download.saveAs(join(home, name));
+        gpg(home, '--import', join(home, name));
+      }
+      expect(gpg(signer, '--list-secret-keys', '--with-colons')).toMatch(/^sec:[^:]*:2048:1:.*:(?=[^:]*S)(?=[^:]*E)[a-zA-Z]+:/m);
+      writeFileSync(message, 'signed');
+      gpg(signer, '--output', signature, '--detach-sign', message);
+      expect(gpg(verifier, '--verify', signature, message)).toMatch(/GOODSIG \w+ Zoé Test <zoe@example.com>/);
+    } finally {
+      for (const home of homes) {
+        try {
+          execFileSync('gpgconf', ['--homedir', home, '--kill', 'all']);
+        } finally {
+          rmSync(home, { recursive: true, force: true });
+        }
+      }
+    }
   });
 
   const wipes: Record<string, () => Promise<unknown>> = {
@@ -116,7 +226,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
         await page.evaluate(async () => {
           window.dispatchEvent(new PageTransitionEvent('pagehide'));
           await Promise.resolve();
-          return document.querySelector<HTMLTextAreaElement>('#keys')!.value + (document.querySelector('pre')?.textContent ?? '');
+          return (document.querySelector<HTMLTextAreaElement>('#keys')?.value ?? '') + (document.querySelector('pre')?.textContent ?? '');
         }),
       ).toBe(''),
   };
@@ -126,6 +236,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     expect(await output().textContent()).toContain('fixture-secret');
     await wipes[name]();
     await expect.poll(() => output().count()).toBe(0);
+    await mode('decrypt');
     expect([await page.inputValue('#input'), await page.inputValue('#keys')]).toEqual(['', '']);
     expect(await page.content()).not.toContain('fixture-secret');
   });

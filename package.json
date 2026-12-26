@@ -68,6 +68,7 @@
     "dependencies": {
         "@alpinejs/csp": "3.17.6",
         "age-encryption": "0.4.0",
+        "openpgp": "6.3.3",
         "yaml": "2.9.1"
     },
     "devDependencies": {
