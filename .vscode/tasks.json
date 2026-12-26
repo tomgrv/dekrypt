@@ -1,0 +1,29 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "⏬ Align",
+            "type": "shell",
+            "command": "git align",
+            "problemMatcher": []
+        },
+        {
+            "label": "⤵️ Amend",
+            "type": "shell",
+            "command": "git amend",
+            "problemMatcher": []
+        },
+        {
+            "label": "⏫ Push force",
+            "type": "shell",
+            "command": "git pf",
+            "problemMatcher": []
+        },
+        {
+            "label": "🚑 Hotfix",
+            "type": "shell",
+            "command": "git release hotfix",
+            "problemMatcher": []
+        }
+    ]
+}

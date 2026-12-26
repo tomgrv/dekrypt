@@ -1,0 +1,106 @@
+# @format
+
+# Context manifest. Statuses follow .governance/context-policy.md.
+# Never set last_reviewed because a file was read; only an explicit human validation counts.
+version: 1
+governance_source:
+  repository: null # shared governance repository, to be designated by the decision-maker
+  status: missing
+chief_of_staff: 'agent role defined in prompts/chief-of-staff.md; instance and reporting channel not designated'
+documents:
+  - {
+      path: .governance/prompts/chief-of-staff.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/prompts/engineer.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/prompts/chief-of-staff-reference.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/prompts/engineer-reference.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/organisation.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/strategy.md,
+      status: missing,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/engineering-standards.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/security-policy.md,
+      status: missing,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/decision-policy.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: .governance/context-policy.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: agent/mandate.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: agent/roadmap.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: agent/architecture.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: agent/dependencies.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: agent/kpis.md,
+      status: missing,
+      last_reviewed: null,
+      reviewed_by: null,
+    }
+  - {
+      path: agent/operating-procedures.md,
+      status: unverified,
+      last_reviewed: null,
+      reviewed_by: null,
+    }

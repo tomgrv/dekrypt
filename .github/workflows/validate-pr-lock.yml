@@ -1,0 +1,38 @@
+# @format
+
+name: Validate PR Lock
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - synchronize
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-lock:
+    name: Validate lock coherence
+    # Drafts skip this check; it runs when the pull request is marked ready for review.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate lock coherence
+        uses: tomgrv/actions/check-lock@v5
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # paths: '.' checks the repo root; pass a comma-separated list
+          # (e.g. '.,packages/foo') if manifests live in subdirectories.

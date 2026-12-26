@@ -1,0 +1,56 @@
+# @format
+
+name: Validate PR
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - synchronize
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One job for the cheap checks: a single runner start and a single checkout instead of one per check.
+  # Every step runs even when an earlier one failed, so one push reports all the problems at once.
+  validate:
+    name: Validate PR
+    # Drafts skip every check; they run when the pull request is marked ready for review.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    env:
+      GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR title
+        # Dependabot titles (chore(deps): ...) can't carry a workspace scope, so they never pass scope-enum
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: tomgrv/actions/check-pr-format@v5
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fix: true
+
+      - name: Validate PR target branch
+        if: ${{ !cancelled() }}
+        uses: tomgrv/actions/check-pr-source-branch@v5
+
+      - name: Scan for secrets
+        # Nothing to scan without a licence.
+        if: ${{ !cancelled() && env.GITLEAKS_LICENSE != '' }}
+        uses: tomgrv/actions/check-secret@v5
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gitleaks-license: ${{ env.GITLEAKS_LICENSE }}
