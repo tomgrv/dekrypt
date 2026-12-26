@@ -241,6 +241,14 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     expect(await page.content()).not.toContain('fixture-secret');
   });
 
+  it('types the places in the footer', async () => {
+    const line = page.locator('footer [x-data=typewriter]');
+    await page.clock.runFor(1000);
+    await expect.poll(() => line.textContent()).toContain('in Tours');
+    await page.clock.runFor(4000);
+    await expect.poll(() => line.textContent()).toContain('in Bristol');
+  });
+
   it('refuses to run inside another page', async () => {
     await page.route('**/frame.html', (route) => route.fulfill({ contentType: 'text/html', body: '<link rel="icon" href="data:,"><iframe src="/"></iframe>' }));
     await page.goto(`${url}frame.html`);
