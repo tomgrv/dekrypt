@@ -1,0 +1,83 @@
+# @format
+
+name: 'Configure Agents'
+
+on:
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  configure-agents:
+    name: Configure agent prerequisites
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    # Same GitHub App as configure-github.yml; secrets cannot be tested in an `if`, an env var can.
+    env:
+      KLICKSPLIT_CLIENT_ID: ${{ secrets.KLICKSPLIT_CLIENT_ID }}
+    steps:
+      - name: Skip notice
+        if: ${{ env.KLICKSPLIT_CLIENT_ID == '' }}
+        run: echo "::notice::KLICKSPLIT_CLIENT_ID is not set, skipping the agent configuration."
+
+      - name: Generate a token
+        if: ${{ env.KLICKSPLIT_CLIENT_ID != '' }}
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.KLICKSPLIT_CLIENT_ID }}
+          private-key: ${{ secrets.KLICKSPLIT_APP_KEY }}
+
+      - name: Configure production environment and check secrets
+        if: ${{ env.KLICKSPLIT_CLIENT_ID != '' }}
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            // Each step is best effort: a missing app permission is a notice, not a failed run.
+            const attempt = async (what, fn) => {
+              try {
+                await fn();
+                core.info(`${what}: ok`);
+              } catch (e) {
+                core.notice(`${what}: skipped (${e.status || ''} ${e.message}). Do it by hand.`);
+              }
+            };
+
+            // production environment: the repo owner reviews every promotion. Organisation owners are not users, so skip them.
+            await attempt('production environment', async () => {
+              const { data: user } = await github.rest.users.getByUsername({ username: owner });
+              if (user.type !== 'User') throw new Error('owner is an organisation, add a reviewer team by hand');
+              const { data: env } = await github.rest.repos.getEnvironment({ owner, repo, environment_name: 'production' }).catch((e) => {
+                if (e.status === 404) return { data: { protection_rules: [] } };
+                throw e;
+              });
+              const reviewed = env.protection_rules.some((r) => r.type === 'required_reviewers');
+              if (reviewed) return; // never overwrite reviewers someone set
+              await github.rest.repos.createOrUpdateEnvironment({
+                owner,
+                repo,
+                environment_name: 'production',
+                reviewers: [{ type: 'User', id: user.id }],
+              });
+            });
+
+            // Secret values cannot be set from here: only say when one is missing.
+            for (const name of ['ANTHROPIC_API_KEY']) {
+              await attempt(`secret ${name}`, async () => {
+                try {
+                  await github.rest.actions.getRepoSecret({ owner, repo, secret_name: name });
+                } catch (e) {
+                  if (e.status === 404) core.warning(`Secret ${name} is missing: add it under Settings > Secrets and variables > Actions.`);
+                  else throw e;
+                }
+              });
+            }

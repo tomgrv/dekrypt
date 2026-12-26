@@ -1,0 +1,22 @@
+[
+    {
+        "color": "5319e7",
+        "description": "Issue opened by one agent for another",
+        "name": "40 cross-agent"
+    },
+    {
+        "color": "b60205",
+        "description": "Blocks delivery, counted by the survey",
+        "name": "05 blocker"
+    },
+    {
+        "color": "c5def5",
+        "description": "Lesson learned by an agent",
+        "name": "41 learning"
+    },
+    {
+        "color": "0e8a16",
+        "description": "Pull request that improves the agent structure (see improvement-policy)",
+        "name": "42 self-improvement"
+    }
+]
