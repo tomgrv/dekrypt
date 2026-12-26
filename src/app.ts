@@ -86,8 +86,11 @@ export const app = () =>
             if (Date.now() < this.deadline) this.restart()
             else this.tick()
         },
+        get french(): boolean {
+            return locale.lang === 'fr-FR'
+        },
         switchLanguage() {
-            locale.lang = locale.lang === 'fr-FR' ? 'en-GB' : 'fr-FR'
+            locale.lang = this.french ? 'en-GB' : 'fr-FR'
         },
         wipe(reason: Text) {
             this.sessionId++

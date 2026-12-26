@@ -425,7 +425,17 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
         expect(await page.getByRole('alert').textContent()).toContain(
             'Le destinataire 1 n’est pas'
         )
+        const flags = () =>
+            page
+                .locator('header img.flag')
+                .evaluateAll((all) =>
+                    all.map((img) =>
+                        (img as HTMLImageElement).checkVisibility()
+                    )
+                )
+        expect(await flags()).toEqual([false, true])
         await button('EN, English version').click()
+        await expect.poll(flags).toEqual([true, false])
         expect(await lang()).toBe('en-GB')
         expect(await page.getByRole('alert').textContent()).toContain(
             'Recipient 1 is not'

@@ -45,7 +45,7 @@
                         ></span>
                         <button
                             type="button"
-                            class="btn min-w-11 !px-2"
+                            class="btn inline-flex min-w-11 items-center justify-center gap-2 !px-2 sm:!px-3"
                             x-t:lang
                             lang="fr-FR"
                             x-t:aria-label
@@ -53,9 +53,21 @@
                             x-t:title
                             title="FR, version française"
                             @click="switchLanguage()"
-                            x-t
                         >
-                            FR
+                            <!-- The flag and the letters are those of the other language. Both images stay in the page, so switching requests nothing. -->
+                            <img
+                                src="/src/assets/flag-fr.svg"
+                                alt=""
+                                class="flag"
+                                x-show="!french"
+                            />
+                            <img
+                                src="/src/assets/flag-gb.svg"
+                                alt=""
+                                class="flag"
+                                x-show="french"
+                            />
+                            <span class="max-sm:hidden" x-t>FR</span>
                         </button>
                         <button
                             type="button"
