@@ -64,6 +64,13 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const output = () => page.locator('pre');
   const mode = (name: string) => page.locator('label', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).click();
+  /** Creates the selected kind of key, then reads it as a person would copy it. */
+  const createKey = async (privateFile: string) => {
+    await button('generate').click();
+    await button(`Download ${privateFile}`).waitFor();
+    await button('Reveal private key').click();
+    return { privateKey: (await output().nth(0).textContent())!, publicKey: (await output().nth(1).textContent())! };
+  };
   const decryptFixture = async () => {
     await mode('decrypt');
     await page.fill('#input', fixture('example.enc.yaml'));
@@ -74,20 +81,16 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
 
   it('encrypts with a generated key, then decrypts', async () => {
     await page.selectOption('#key-type', 'age');
-    await button('generate').click();
-    await button('Reveal private key').click();
-    expect(await output().first().textContent()).toMatch(/^AGE-SECRET-KEY-1/);
+    const age = await createKey('keys.txt');
+    expect(age.privateKey).toMatch(/^AGE-SECRET-KEY-1/);
     await page.selectOption('#key-type', 'rsa');
-    await button('generate').click();
-    await button('Download rsa-public.pub').waitFor();
+    const rsa = await createKey('rsa-private.pem');
     await mode('encrypt');
     await page.fill('#input', 'password: page-secret\n');
     await expect.poll(() => page.locator('#format option').first().textContent()).toBe('Detect: SOPS YAML');
     await page.fill('#recipients', 'nope');
     await expect.poll(() => page.getAttribute('#recipients', 'aria-invalid')).toBe('true');
-    await page.fill('#recipients', '');
-    await button('Use new age key').click();
-    await button('Use new RSA key').click();
+    await page.fill('#recipients', age.publicKey + rsa.publicKey);
     await expect.poll(() => page.getAttribute('#recipients', 'aria-invalid')).toBeNull();
     await page.fill('#regex', '(');
     await expect.poll(() => page.getAttribute('#regex', 'aria-invalid')).toBe('true');
@@ -100,7 +103,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await mode('decrypt');
     expect(await output().count()).toBe(0);
     await page.fill('#input', encrypted);
-    await button('Use new RSA key').click();
+    await page.fill('#keys', rsa.privateKey);
     await button('decrypt').click();
     await output().waitFor();
     expect(await page.content()).not.toContain('page-secret');
@@ -110,22 +113,20 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
 
   it('uses a post-quantum key, but not with other keys', async () => {
     await page.selectOption('#key-type', 'age');
-    await button('generate').click();
-    await button('Download keys.txt').waitFor();
+    const age = await createKey('keys.txt');
     await page.selectOption('#age-format', 'pq');
-    await button('generate').click();
-    await button('Download keys-pq.txt').waitFor();
+    const pq = await createKey('keys-pq.txt');
     await mode('encrypt');
     await page.fill('#input', 'password: page-secret\n');
-    await button('Use new post-quantum age key').click();
+    await page.fill('#recipients', pq.publicKey);
     await button('encrypt').click();
     const encrypted = (await output().textContent())!;
     expect(encrypted).toContain('recipient: age1pq1');
-    await button('Use new age key').click();
+    await page.fill('#recipients', pq.publicKey + age.publicKey);
     await expect.poll(() => page.locator('#recipients-hint').textContent()).toContain('Do not mix');
     await mode('decrypt');
     await page.fill('#input', encrypted);
-    await button('Use new post-quantum age key').click();
+    await page.fill('#keys', pq.privateKey);
     await button('decrypt').click();
     await button('Reveal').click();
     expect(await output().textContent()).toBe('password: page-secret\n');
@@ -239,6 +240,14 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await mode('decrypt');
     expect([await page.inputValue('#input'), await page.inputValue('#keys')]).toEqual(['', '']);
     expect(await page.content()).not.toContain('fixture-secret');
+  });
+
+  it('types the places in the footer', async () => {
+    const line = page.locator('footer [x-data=typewriter]');
+    await page.clock.runFor(1000);
+    await expect.poll(() => line.textContent()).toContain('in Tours');
+    await page.clock.runFor(4000);
+    await expect.poll(() => line.textContent()).toContain('in Bristol');
   });
 
   it('refuses to run inside another page', async () => {

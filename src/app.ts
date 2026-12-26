@@ -103,7 +103,7 @@ const KINDS = {
   gpg: { label: 'GPG', files: ['gpg-private.asc', 'gpg-public.asc'], hint: 'An RSA key for GnuPG: to sign Git commits, packages or files, or to encrypt with SOPS and GnuPG.' },
   age: { label: 'age', files: ['keys.txt', 'age-public.txt'], hint: 'The simplest choice to encrypt with SOPS or age. It cannot sign.' },
   pq: {
-    label: 'post-quantum age',
+    label: 'Post-quantum age',
     files: ['keys-pq.txt', 'age-pq-public.txt'],
     hint: 'An age key that also resists future quantum computers. It needs sops 3.12 or age 1.3, or later, and cannot be mixed with other keys in one file.',
   },
@@ -140,7 +140,7 @@ export const session = () =>
     // Text, because it is bound to a select.
     rsaBits: '3072',
     /** The latest key of each kind: its private file first, then its public ones. */
-    created: [] as { kind: Kind; label: string; files: KeyFile[] }[],
+    created: [] as { kind: Kind; files: KeyFile[] }[],
     output: null as Output | null,
     revealed: false,
     error: '',
@@ -264,11 +264,6 @@ export const session = () =>
       const error = text.trim() ? await parseRecipients(text).then(() => '', messageOf) : '';
       if (text === this.recipients) this.recipientError = error;
     },
-    useKey(field: 'keys' | 'recipients', file: KeyFile) {
-      const key = file.text.trim();
-      if (!this[field].includes(key)) this[field] = [this[field].trim(), key].filter(Boolean).join('\n');
-      void this.recipientsChanged();
-    },
     async createKeys(): Promise<{ privateKey: string; publicKey: string; sshPublicKey?: string }> {
       const bits = Number(this.rsaBits) as RsaBits;
       if (this.kind === 'pem') return generateRsaKeyPair(bits);
@@ -286,7 +281,6 @@ export const session = () =>
         if (mode === 'keys') {
           const { kind } = this;
           const { label, files } = KINDS[kind];
-          const title = kind === 'pq' ? 'Post-quantum age' : label;
           const size = this.keyType === 'age' ? '' : `, ${this.rsaBits} bits`;
           const { privateKey, publicKey, sshPublicKey } = await this.createKeys();
           if (id === this.run) {
@@ -294,10 +288,9 @@ export const session = () =>
               ...this.created.filter((c) => c.kind !== kind),
               {
                 kind,
-                label,
                 files: [
-                  { label: `${title} private key${size}`, name: files[0], text: privateKey, secret: true },
-                  { label: `${title} public key${size}`, name: files[1], text: publicKey, secret: false },
+                  { label: `${label} private key${size}`, name: files[0], text: privateKey, secret: true },
+                  { label: `${label} public key${size}`, name: files[1], text: publicKey, secret: false },
                   ...(sshPublicKey ? [{ label: `${label} public key, SSH format`, name: files[2], text: sshPublicKey, secret: false }] : []),
                 ],
               },
@@ -341,6 +334,30 @@ export const copyButton = () =>
         () => (this.state = 'Copied'),
         () => (this.state = 'Copy failed'),
       );
+    },
+  });
+
+const PLACES = ['in Tours', 'in Bristol', 'on the train', 'in parallel'];
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The typing effect of the perspikapps.fr footer. */
+export const typewriter = () =>
+  component({
+    text: PLACES[0],
+    async init() {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      this.text = '';
+      for (let i = 0; ; i = (i + 1) % PLACES.length) {
+        for (const char of PLACES[i]) {
+          await wait(75);
+          this.text += char;
+        }
+        await wait(2300);
+        while (this.text) {
+          await wait(40);
+          this.text = this.text.slice(0, -1);
+        }
+      }
     },
   });
 
