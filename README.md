@@ -39,6 +39,12 @@ It refuses, with a message, what it cannot do correctly: cloud KMS keys only, Sh
 - Comments are not covered by the SOPS integrity check. This is how the SOPS format works.
 - Decrypted content and keys are cleared by **Wipe all**, when you leave the page, and after 5 minutes without activity. JavaScript cannot guarantee that the browser erased its memory.
 
+## Languages
+
+British English and French. The page follows the browser's language, and the **EN** / **FR** button switches it until the page is closed: it stores nothing, so it cannot remember the choice.
+
+The English text is in the code, with `x-t` on the elements to translate, and the French is in `src/fr.ts`. The build or the tests fail when a translation is missing.
+
 ## Run it yourself
 
 Needs Node.js 22 or later.

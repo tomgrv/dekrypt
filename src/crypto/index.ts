@@ -101,7 +101,7 @@ export async function encrypt(
         isAgeBinary(input) ||
         (text !== undefined && (isAge(text) || isGpg(text)))
     )
-        fail('input', 'This is already an file. Use Decrypt instead.')
+        fail('input', 'This is already an encrypted file. Use Decrypt instead.')
     if (
         format === 'binary' &&
         detectFormat(input, 'decrypt') === 'binary' &&

@@ -20,6 +20,7 @@ import {
     expect,
     it,
 } from 'vitest'
+import { FR } from '../src/fr'
 
 const browser: Browser | undefined = await chromium
     .launch(
@@ -32,6 +33,7 @@ const browser: Browser | undefined = await chromium
         return undefined
     })
 
+const markup = readFileSync(join(import.meta.dirname, '../index.html'), 'utf8')
 const fixture = (name: string) =>
     readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8')
 
@@ -369,6 +371,74 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
             await page.inputValue('#keys'),
         ]).toEqual(['', ''])
         expect(await page.content()).not.toContain('fixture-secret')
+    })
+
+    it('has a French translation for all the text marked in the page', async () => {
+        const marked = await page.evaluate((html) => {
+            const found: string[] = []
+            const visit = (root: ParentNode) => {
+                for (const el of root.querySelectorAll('*')) {
+                    for (const { name } of el.attributes)
+                        if (/^x-t(:|$)/.test(name))
+                            found.push(
+                                (name === 'x-t'
+                                    ? el.textContent!
+                                    : el.getAttribute(name.slice(4))!
+                                )
+                                    .trim()
+                                    .replace(/\s+/g, ' ')
+                            )
+                    if (el instanceof HTMLTemplateElement) visit(el.content)
+                }
+            }
+            visit(new DOMParser().parseFromString(html, 'text/html'))
+            return found
+        }, markup)
+        const literals = [...markup.matchAll(/\$t\(([^"]*)/g)].flatMap(
+            ([, call]) =>
+                [...call.matchAll(/(?:^|[?:|] )'([^']+)'/g)].map((m) => m[1])
+        )
+        expect(marked.length).toBeGreaterThan(50)
+        expect(literals.length).toBeGreaterThan(10)
+        expect(
+            [...marked, ...literals].filter((text) => !Object.hasOwn(FR, text))
+        ).toEqual([])
+    })
+
+    it('follows the browser language, and switches without losing anything', async () => {
+        const requested = requests
+        await page.close()
+        page = await browser!.newPage({ locale: 'fr-CA' })
+        page.on('pageerror', (e) => problems.push(e.message))
+        page.on('console', (m) => problems.push(m.text()))
+        await page.goto(url)
+        page.on('request', (r) => void requested.push(r.url()))
+        const lang = () => page.getAttribute('html', 'lang')
+        expect(await lang()).toBe('fr-FR')
+        await mode('chiffrer')
+        await page.fill('#input', 'a: 1\n')
+        await page.fill('#recipients', 'nope')
+        await expect
+            .poll(() => page.locator('#recipients-hint').textContent())
+            .toContain('Le destinataire 1 n’est pas')
+        await button('chiffrer').click()
+        expect(await page.getByRole('alert').textContent()).toContain(
+            'Le destinataire 1 n’est pas'
+        )
+        await button('EN, English version').click()
+        expect(await lang()).toBe('en-GB')
+        expect(await page.getByRole('alert').textContent()).toContain(
+            'Recipient 1 is not'
+        )
+        expect(await page.locator('#recipients-hint').textContent()).toContain(
+            'Recipient 1 is not'
+        )
+        expect(await page.inputValue('#input')).toBe('a: 1\n')
+        await button('FR, version française').click()
+        await button('Tout effacer').click()
+        expect(await page.getByRole('status').textContent()).toBe(
+            'Tout a été effacé.'
+        )
     })
 
     it('types the places in the footer', async () => {

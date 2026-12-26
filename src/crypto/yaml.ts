@@ -241,11 +241,13 @@ export function parseYaml(text: string, encrypted: boolean): MapNode[] {
 
     return docs.map((doc) => {
         const error = doc.errors[0]
-        if (error)
+        if (error?.linePos)
             fail(
                 'malformed',
-                `This is not valid YAML${error.linePos ? ` (line ${error.linePos[0].line})` : ''}.`
+                'This is not valid YAML (line {0}).',
+                error.linePos[0].line
             )
+        if (error) fail('malformed', 'This is not valid YAML.')
         return convert(doc)
     })
 }

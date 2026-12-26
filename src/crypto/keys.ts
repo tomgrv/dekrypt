@@ -12,6 +12,7 @@ import {
     type PrivateKey,
     type PublicKey,
 } from 'openpgp'
+import type { Message } from '../fr'
 import { DekryptError, fail } from './errors'
 import { parseRsaIdentity, parseRsaRecipient } from './rsa'
 
@@ -34,41 +35,42 @@ export async function parseIdentities(text: string): Promise<Identities> {
     for (const match of text.matchAll(new RegExp(`${BLOCK}|[^\\r\\n]+`, 'g'))) {
         const key = match[0].trim()
         if (!key || key.startsWith('#')) continue
-        const invalid = (reason: string) =>
+        const invalid = (message: Message) =>
             fail(
                 'invalid-key',
-                `Line ${text.slice(0, match.index).split('\n').length} ${reason}`
+                message,
+                text.slice(0, match.index).split('\n').length
             )
         if (match[1] === 'PGP PRIVATE KEY BLOCK') {
             const found = await readPrivateKeys({ armoredKeys: key }).catch(
                 () =>
                     invalid(
-                        'starts a GPG private key that is damaged or incomplete.'
+                        'Line {0} starts a GPG private key that is damaged or incomplete.'
                     )
             )
             if (!found.every((k) => k.isDecrypted()))
                 invalid(
-                    'starts a GPG private key that has a passphrase, which is not supported.'
+                    'Line {0} starts a GPG private key that has a passphrase, which is not supported.'
                 )
             keys.gpg.push(...found)
         } else if (match[1] === 'PRIVATE KEY') {
             keys.age.push(
                 await parseRsaIdentity(key).catch(() =>
                     invalid(
-                        'starts a PEM private key that is damaged or is not an RSA key.'
+                        'Line {0} starts a PEM private key that is damaged or is not an RSA key.'
                     )
                 )
             )
         } else if (match[1]) {
             invalid(
-                'starts a key of an unsupported kind. Use an unencrypted PKCS#8 PEM (-----BEGIN PRIVATE KEY-----) or a GPG private key.'
+                'Line {0} starts a key of an unsupported kind. Use an unencrypted PKCS#8 PEM (-----BEGIN PRIVATE KEY-----) or a GPG private key.'
             )
         } else {
             try {
                 new Decrypter().addIdentity(key)
             } catch {
                 invalid(
-                    'is not a valid private key (AGE-SECRET-KEY-1..., AGE-SECRET-KEY-PQ-1..., PEM or GPG).'
+                    'Line {0} is not a valid private key (AGE-SECRET-KEY-1..., AGE-SECRET-KEY-PQ-1..., PEM or GPG).'
                 )
             }
             keys.age.push(key)
@@ -88,19 +90,23 @@ export async function parseRecipients(text: string): Promise<Recipients> {
     ]
     if (!found.length) fail('invalid-key', 'Enter at least one public key.')
     for (const [i, [key, block]] of found.entries()) {
-        const invalid = (reason: string) =>
-            fail('invalid-key', `Recipient ${i + 1} ${reason}`)
+        const invalid = (message: Message) =>
+            fail('invalid-key', message, i + 1)
         if (/^AGE-SECRET-KEY-/i.test(key) || block?.includes('PRIVATE KEY'))
-            invalid('is a private key. Enter the matching public key.')
+            invalid(
+                'Recipient {0} is a private key. Enter the matching public key.'
+            )
         if (block === 'PGP PUBLIC KEY BLOCK') {
             for (const k of await readKeys({ armoredKeys: key }).catch(() =>
-                invalid('is a damaged or incomplete GPG public key.')
+                invalid(
+                    'Recipient {0} is a damaged or incomplete GPG public key.'
+                )
             )) {
                 await k
                     .getEncryptionKey()
                     .catch(() =>
                         invalid(
-                            'is a GPG key that cannot encrypt: it is expired, revoked, too weak or only signs.'
+                            'Recipient {0} is a GPG key that cannot encrypt: it is expired, revoked, too weak or only signs.'
                         )
                     )
                 if (
@@ -117,8 +123,8 @@ export async function parseRecipients(text: string): Promise<Recipients> {
             parsed = await parseRsaRecipient(key).catch((e) =>
                 invalid(
                     e instanceof DekryptError
-                        ? 'is an RSA key with less than 2048 bits.'
-                        : 'is damaged or is not an RSA public key.'
+                        ? 'Recipient {0} is an RSA key with less than 2048 bits.'
+                        : 'Recipient {0} is damaged or is not an RSA public key.'
                 )
             )
         } else {
@@ -128,7 +134,7 @@ export async function parseRecipients(text: string): Promise<Recipients> {
                 new Encrypter().addRecipient(key)
             } catch {
                 invalid(
-                    'is not a valid public key (age1..., age1pq1..., PEM, ssh-rsa or GPG).'
+                    'Recipient {0} is not a valid public key (age1..., age1pq1..., PEM, ssh-rsa or GPG).'
                 )
             }
             parsed = { name: key, recipient: key }

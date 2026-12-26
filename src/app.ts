@@ -16,6 +16,8 @@ import {
     type Mode,
     type RsaBits,
 } from './crypto'
+import type { Message } from './fr'
+import { locale, t, type Text } from './i18n'
 
 const IDLE_MS = 5 * 60_000
 const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -28,10 +30,10 @@ const FORMATS: Record<Format, { label: string; ext: string }> = {
     age: { label: 'age or GPG', ext: 'txt' },
 }
 
-const messageOf = (e: unknown) =>
-    e instanceof DekryptError ? e.message : 'Something went wrong.'
+const messageOf = (e: unknown): Text =>
+    e instanceof DekryptError ? [e.template, e.value] : 'Something went wrong.'
 
-const check = (run: () => unknown): string => {
+const check = (run: () => unknown): Text => {
     try {
         run()
         return ''
@@ -48,7 +50,7 @@ export const app = () =>
     component({
         /** Key of the session in the page. Wiping changes it, which replaces the session, so nothing can be missed. */
         sessionId: 0,
-        status: '',
+        status: '' as Text,
         left: IDLE_MS,
         // A deadline, not a counter: background tabs and sleeping computers slow timers down.
         deadline: 0,
@@ -84,7 +86,10 @@ export const app = () =>
             if (Date.now() < this.deadline) this.restart()
             else this.tick()
         },
-        wipe(reason: string) {
+        switchLanguage() {
+            locale.lang = locale.lang === 'fr-FR' ? 'en-GB' : 'fr-FR'
+        },
+        wipe(reason: Text) {
             this.sessionId++
             this.status = reason
             this.restart()
@@ -95,14 +100,16 @@ export const app = () =>
         },
     })
 
+type Kind = 'pem' | 'gpg' | 'age' | 'pq'
+
 interface KeyFile {
-    label: string
+    label: Text
     name: string
     text: string
     secret: boolean
 }
 
-const KINDS = {
+const KINDS: Record<Kind, { label: string; files: string[]; hint: Message }> = {
     pem: {
         label: 'RSA',
         files: ['rsa-private.pem', 'rsa-public.pem', 'rsa-public.pub'],
@@ -124,7 +131,6 @@ const KINDS = {
         hint: 'An age key that also resists future quantum computers. It needs sops 3.12 or age 1.3, or later, and cannot be mixed with other keys in one file.',
     },
 }
-type Kind = keyof typeof KINDS
 
 interface Output {
     bytes: Uint8Array
@@ -145,7 +151,7 @@ export const session = () =>
         keys: '',
         showKeys: false,
         recipients: '',
-        recipientError: '',
+        recipientError: '' as Text,
         regex: '',
         kinds: KINDS,
         keyType: 'rsa' as 'rsa' | 'age',
@@ -159,7 +165,7 @@ export const session = () =>
         created: [] as { kind: Kind; files: KeyFile[] }[],
         output: null as Output | null,
         revealed: false,
-        error: '',
+        error: '' as Text,
         busy: false,
         /** Drops the result of a run when the page was wiped or an input changed meanwhile. */
         run: 0,
@@ -199,17 +205,17 @@ export const session = () =>
         get format(): Format | null {
             return this.override === 'auto' ? this.detected : this.override
         },
-        get detectLabel(): string {
+        get detectLabel(): Text {
             return this.detected
-                ? `Detect: ${FORMATS[this.detected].label}`
+                ? ['Detect: {0}', FORMATS[this.detected].label]
                 : 'Detect automatically'
         },
-        get inputPlaceholder(): string {
+        get inputPlaceholder(): Text {
             return this.file?.length && !this.text
-                ? `Binary file loaded (${this.file.length} bytes)`
+                ? ['Binary file loaded ({0} bytes)', this.file.length]
                 : 'Paste here, or drop a file'
         },
-        get submitLabel(): string {
+        get submitLabel(): Text {
             if (this.busy) return 'Working…'
             return this.mode === 'keys' ? 'generate' : this.mode
         },
@@ -222,12 +228,12 @@ export const session = () =>
         get regexUsed(): boolean {
             return this.format !== 'age' && this.format !== 'binary'
         },
-        get regexError(): string {
+        get regexError(): Text {
             return this.regex && this.regexUsed
                 ? check(() => compileRegex(this.regex))
                 : ''
         },
-        get regexHint(): string {
+        get regexHint(): Text {
             return this.regex
                 ? 'Only values under matching keys are encrypted. All other values and comments stay readable.'
                 : 'Without it, everything is encrypted except keys that end in _unencrypted.'
@@ -236,7 +242,10 @@ export const session = () =>
         get preview(): string {
             if (!this.output) return ''
             if (this.output.text === null)
-                return `Binary content, ${this.output.bytes.length} bytes. Download it to use it.`
+                return t(
+                    'Binary content, {0} bytes. Download it to use it.',
+                    this.output.bytes.length
+                )
             return this.revealed ? this.output.text : '••••••••••••'
         },
 
@@ -289,7 +298,7 @@ export const session = () =>
             this.changed()
             const text = this.recipients
             const error = text.trim()
-                ? await parseRecipients(text).then(() => '', messageOf)
+                ? await parseRecipients(text).then((): Text => '', messageOf)
                 : ''
             if (text === this.recipients) this.recipientError = error
         },
@@ -328,13 +337,21 @@ export const session = () =>
                                 kind,
                                 files: [
                                     {
-                                        label: `${label} private key${size}`,
+                                        label: [
+                                            '{0} private key{1}',
+                                            label,
+                                            size,
+                                        ],
                                         name: files[0],
                                         text: privateKey,
                                         secret: true,
                                     },
                                     {
-                                        label: `${label} public key${size}`,
+                                        label: [
+                                            '{0} public key{1}',
+                                            label,
+                                            size,
+                                        ],
                                         name: files[1],
                                         text: publicKey,
                                         secret: false,
@@ -342,7 +359,10 @@ export const session = () =>
                                     ...(sshPublicKey
                                         ? [
                                               {
-                                                  label: `${label} public key, SSH format`,
+                                                  label: [
+                                                      '{0} public key, SSH format',
+                                                      label,
+                                                  ] as const,
                                                   name: files[2],
                                                   text: sshPublicKey,
                                                   secret: false,
@@ -402,7 +422,7 @@ export const session = () =>
 
 export const copyButton = () =>
     component({
-        state: 'Copy',
+        state: 'Copy' as Message,
         copy(text: string) {
             navigator.clipboard.writeText(text).then(
                 () => (this.state = 'Copied'),
@@ -411,26 +431,36 @@ export const copyButton = () =>
         },
     })
 
-const PLACES = ['in Tours', 'in Bristol', 'on the train', 'in parallel']
+const PLACES: Message[] = [
+    'in Tours',
+    'in Bristol',
+    'on the train',
+    'in parallel',
+]
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The typing effect of the perspikapps.fr footer. */
 export const typewriter = () =>
     component({
-        text: PLACES[0],
+        place: 0,
+        shown: Infinity,
+        get text(): string {
+            return t(PLACES[this.place]).slice(0, this.shown)
+        },
         async init() {
             if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-            this.text = ''
-            for (let i = 0; ; i = (i + 1) % PLACES.length) {
-                for (const char of PLACES[i]) {
+            this.shown = 0
+            for (;;) {
+                while (this.shown < t(PLACES[this.place]).length) {
                     await wait(75)
-                    this.text += char
+                    this.shown++
                 }
                 await wait(2300)
-                while (this.text) {
+                while (this.shown) {
                     await wait(40)
-                    this.text = this.text.slice(0, -1)
+                    this.shown--
                 }
+                this.place = (this.place + 1) % PLACES.length
             }
         },
     })

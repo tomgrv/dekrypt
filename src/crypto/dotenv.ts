@@ -12,7 +12,8 @@ export function parseDotenv(text: string): MapNode {
         if (eq < 0)
             fail(
                 'malformed',
-                `Line ${i + 1} is not a valid dotenv line (KEY=value).`
+                'Line {0} is not a valid dotenv line (KEY=value).',
+                i + 1
             )
         items.push([
             line.slice(0, eq),

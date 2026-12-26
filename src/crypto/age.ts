@@ -33,7 +33,7 @@ export async function ageDecrypt(
     } catch {
         return fail(
             'malformed',
-            'The armored age data is damaged or incomplete.'
+            'The armoured age data is damaged or incomplete.'
         )
     }
     const d = new Decrypter()
