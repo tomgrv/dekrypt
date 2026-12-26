@@ -31,6 +31,10 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await build({ logLevel: 'error', build: { outDir, emptyOutDir: true } });
     server = await preview({ logLevel: 'error', build: { outDir }, preview: { port: 0 } });
     url = server.resolvedUrls!.local[0];
+    // A freshly installed Chrome can take over 10 seconds to show its first page, so spend that time here.
+    const first = await browser!.newPage();
+    await first.goto(url, { timeout: 45_000 });
+    await first.close();
   }, 60_000);
   afterAll(async () => {
     await browser?.close();
@@ -49,7 +53,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await page.waitForLoadState('networkidle');
     requests = [];
     page.on('request', (r) => void (r.url().startsWith('blob:') || requests.push(r.url())));
-  });
+  }, 30_000);
   // Nothing reported, requested or stored, whatever the test did.
   afterEach(async () => {
     const stored = await page.evaluate(async () => [localStorage.length, sessionStorage.length, document.cookie, (await indexedDB.databases()).length]);
