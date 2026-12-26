@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.0.0 (2026-12-26)
+
+*Commits from: eb51584ef5aefa51d37bdc6c6de3df73aa981421..HEAD*
+
+### 📂 Unscoped changes
+
+#### Features
+
+- add the Perspikapps footer and a link to the source code (#3)
+- apply the Perspikapps branding (#2)
+- encrypt and decrypt SOPS and age secrets in the browser
+- show the GitHub link and star count in the header
+- ✨ create age, RSA and GPG keys and encrypt with them (#6)
+
+#### Other changes
+
+- Merge pull request #1 from tomgrv/claude/build-dekrypt
+- Merge pull request #4 from perspikapps/claude/github-stars
+- Merge pull request #5 from perspikapps/claude/alpinejs
+- Replace React with Alpine.js
+- 📦️ add the dev container and the main/develop flow (#7)
+
+
+---
+*Generated on 2026-12-26 by [tomgrv/devcontainer-features](https://github.com/tomgrv/devcontainer-features)*
