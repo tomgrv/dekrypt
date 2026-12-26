@@ -1,6 +1,6 @@
 # deKrypt
 
-Encrypt and decrypt [SOPS](https://github.com/getsops/sops) files and [age](https://age-encryption.org) text in your browser, and create RSA signing keys. Nothing is sent, nothing is stored.
+Create keys, and encrypt and decrypt [SOPS](https://github.com/getsops/sops), [age](https://age-encryption.org) and GPG files in your browser. Nothing is sent, nothing is stored.
 
 **Open it: https://perspikapps.github.io/dekrypt/**
 
@@ -8,12 +8,24 @@ With real secrets, load the page, go offline, then enter your key.
 
 ## What it handles
 
-- SOPS files in YAML, JSON, dotenv and binary form, with age keys (`age1...` and post-quantum `age1pq1...`).
-- Plain age files, armored or binary.
+- SOPS files in YAML, JSON, dotenv and binary form, with age, RSA and GPG keys, alone or together.
+- age files, armored or binary, with age and RSA keys.
+- GPG messages, armored or binary, with GPG keys.
 - The `encrypted_regex`, `unencrypted_regex`, `encrypted_suffix`, `unencrypted_suffix` and `mac_only_encrypted` settings when decrypting. `encrypted_regex` when encrypting.
-- New RSA signing key pairs of 2048, 3072 or 4096 bits, as PEM files (PKCS#8 and SPKI) or as a GPG key. They have no passphrase, and the GPG key has no expiry date: `gpg --edit-key` can add both.
 
-It refuses, with a message, what it cannot do correctly: PGP or cloud KMS keys only, Shamir key groups, comment rules, INI files, YAML custom tags.
+## Keys
+
+| Type | Created as | Accepted | Signs | Encrypts |
+| --- | --- | --- | --- | --- |
+| age | `age1...` | also post-quantum `age1pq1...` | no | SOPS, age |
+| RSA, PEM | PKCS#8 and SPKI, plus the SSH form of the public key | also `ssh-rsa ...` public keys | yes, with OpenSSL | SOPS, age |
+| RSA, GPG | signing key with an encryption subkey | any GPG key without a passphrase | yes, with GnuPG | SOPS, GPG |
+
+RSA keys have 2048, 3072 or 4096 bits. New keys have no passphrase, and GPG keys have no expiry date: `gpg --edit-key` can add both.
+
+SOPS and age take RSA keys as SSH keys. Outside this page, use the `ssh-rsa ...` form as the recipient, and give the private key to `sops` with `SOPS_AGE_SSH_PRIVATE_KEY_FILE` or to `age` with `-i`.
+
+It refuses, with a message, what it cannot do correctly: cloud KMS keys only, Shamir key groups, comment rules, INI files, YAML custom tags.
 
 ## Good to know
 
@@ -36,11 +48,11 @@ npm run preview
 
 One static page: the markup is in `index.html`, styled with [Tailwind CSS](https://tailwindcss.com), and its behavior is in `src/app.ts`, with [Alpine.js](https://alpinejs.dev). It uses Alpine's CSP build, because the standard one needs `unsafe-eval`, which the page's security policy blocks. That build accepts only simple expressions in the markup, so anything longer belongs in `src/app.ts`.
 
-GPG keys are made by [OpenPGP.js](https://openpgpjs.org), which is under the LGPL 3.0 or later.
+GPG support comes from [OpenPGP.js](https://openpgpjs.org), which is under the LGPL 3.0 or later.
 
 ## Tests
 
-`npm test` runs the unit tests. When `sops` is on the `PATH`, it also encrypts with each tool and decrypts with the other, on fixed files and on generated YAML. `SOPS_FUZZ=1000 npm test` generates more. When Chrome is installed, or `CHROME_BIN` points to a Chromium, it also builds the page and drives it.
+`npm test` runs the unit tests. When `sops` is on the `PATH`, it also encrypts with each tool and decrypts with the other, on fixed files and on generated YAML. The same goes for `age` and `gpg`. `SOPS_FUZZ=1000 npm test` generates more. When Chrome is installed, or `CHROME_BIN` points to a Chromium, it also builds the page and drives it.
 
 Any file with `.enc` in its name in `test/fixtures` is decrypted with `test/fixtures/keys.txt`, and must contain the text `fixture-secret`. The keys there are public, so never use them for anything else.
 

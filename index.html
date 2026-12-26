@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Encrypt and decrypt SOPS and age secrets, and create RSA signing keys, in your browser. Nothing is sent, nothing is stored." />
+    <meta name="description" content="Create keys, and encrypt and decrypt SOPS, age and GPG secrets, in your browser. Nothing is sent, nothing is stored." />
     <link rel="icon" type="image/svg+xml" href="/src/assets/logo-mark.svg" />
     <title>deKrypt</title>
   </head>
@@ -47,7 +47,7 @@
       </header>
 
       <div class="mx-auto max-w-3xl px-4 pb-16">
-        <p class="mt-6 max-w-prose">Encrypt and decrypt SOPS and age secrets, or create RSA signing keys, in this tab. Nothing is sent, nothing is stored.</p>
+        <p class="mt-6 max-w-prose">Create keys, then encrypt and decrypt SOPS, age and GPG secrets in this tab. Nothing is sent, nothing is stored.</p>
         <p role="status" class="hint mt-1 min-h-5" x-text="status"></p>
         <main @changed="status = ''">
           <!-- One session at a time. A new id replaces the whole element, and every secret with it. -->
@@ -55,17 +55,74 @@
             <div x-data="session" class="mt-4 space-y-8">
               <fieldset class="grid grid-cols-3 rounded-lg border border-control bg-card p-1">
                 <legend class="sr-only">What do you want to do?</legend>
-                <template x-for="m in ['decrypt', 'encrypt', 'rsa']" :key="m">
+                <template x-for="m in ['keys', 'encrypt', 'decrypt']" :key="m">
                   <label
                     class="flex min-h-11 cursor-pointer items-center justify-center rounded-md font-semibold capitalize has-checked:bg-primary has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
                   >
                     <input type="radio" name="mode" class="sr-only" :value="m" x-model="mode" @change="modeChanged()" />
-                    <span x-text="m === 'rsa' ? 'RSA key' : m"></span>
+                    <span x-text="m"></span>
                   </label>
                 </template>
               </fieldset>
 
-              <section x-show="mode !== 'rsa'">
+              <template x-if="mode === 'keys'">
+                <section class="space-y-4">
+                  <h2>Create a key</h2>
+                  <div class="flex flex-wrap gap-4">
+                    <div>
+                      <label for="key-type" class="mb-2 block font-semibold">Type</label>
+                      <select id="key-type" class="field min-h-11 !w-auto text-sm" aria-describedby="kind-hint" x-model="keyType" @change="changed()">
+                        <option value="rsa">RSA</option>
+                        <option value="age">age</option>
+                      </select>
+                    </div>
+                    <template x-if="keyType === 'rsa'">
+                      <div>
+                        <label for="rsa-format" class="mb-2 block font-semibold">Format</label>
+                        <select id="rsa-format" class="field min-h-11 !w-auto text-sm" aria-describedby="kind-hint" x-model="rsaFormat" @change="changed()">
+                          <option value="pem">PEM</option>
+                          <option value="gpg">GPG</option>
+                        </select>
+                      </div>
+                    </template>
+                    <template x-if="keyType === 'rsa'">
+                      <div>
+                        <label for="rsa-bits" class="mb-2 block font-semibold">Size</label>
+                        <select id="rsa-bits" class="field min-h-11 !w-auto text-sm" x-model="rsaBits" @change="changed()">
+                          <option value="2048">2048 bits</option>
+                          <option value="3072">3072 bits</option>
+                          <option value="4096">4096 bits</option>
+                        </select>
+                      </div>
+                    </template>
+                  </div>
+                  <p id="kind-hint" class="hint" x-text="kinds[kind].hint"></p>
+                  <template x-if="kind === 'gpg'">
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label for="gpg-name" class="mb-2 block font-semibold">Name</label>
+                        <input id="gpg-name" type="text" class="field min-h-11" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" x-model="gpgName" @input="changed()" />
+                      </div>
+                      <div>
+                        <label for="gpg-email" class="mb-2 block font-semibold">Email</label>
+                        <input
+                          id="gpg-email"
+                          type="text"
+                          inputmode="email"
+                          class="field min-h-11"
+                          autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true"
+                          aria-describedby="gpg-hint"
+                          x-model="gpgEmail"
+                          @input="changed()"
+                        />
+                      </div>
+                      <p id="gpg-hint" class="hint sm:col-span-2">Both are written in the public key. To sign Git commits, use the email of your Git account.</p>
+                    </div>
+                  </template>
+                </section>
+              </template>
+
+              <section x-show="mode !== 'keys'">
                 <div class="row">
                   <label for="input" class="font-semibold" x-text="mode === 'decrypt' ? 'Encrypted file' : 'Text or file to encrypt'"></label>
                   <button type="button" class="btn" @click="pick('inputPicker')">Load file</button>
@@ -95,11 +152,14 @@
               <template x-if="mode === 'decrypt'">
                 <section>
                   <div class="row">
-                    <label for="keys" class="font-semibold">age private key</label>
-                    <div class="flex gap-2">
+                    <label for="keys" class="font-semibold">Private keys</label>
+                    <div class="flex flex-wrap gap-2">
+                      <template x-for="c in created" :key="c.kind">
+                        <button type="button" class="btn" @click="useKey('keys', c.files[0])" x-text="'Use new ' + c.label + ' key'"></button>
+                      </template>
                       <button type="button" class="btn" :aria-pressed="showKeys" @click="showKeys = !showKeys" x-text="showKeys ? 'Hide' : 'Show'"></button>
-                      <button type="button" class="btn" @click="pick('keysPicker')">Load keys.txt</button>
-                      <input x-ref="keysPicker" type="file" hidden aria-label="Load a keys.txt file" @change="keysPicked($event)" />
+                      <button type="button" class="btn" @click="pick('keysPicker')">Load key file</button>
+                      <input x-ref="keysPicker" type="file" hidden aria-label="Load a private key file" @change="keysPicked($event, 'keys')" />
                     </div>
                   </div>
                   <textarea
@@ -113,15 +173,21 @@
                     x-model="keys"
                     @input="changed()"
                   ></textarea>
-                  <p id="keys-hint" class="hint mt-1">One key per line. Lines that start with # are ignored.</p>
+                  <p id="keys-hint" class="hint mt-1">age keys (one per line), RSA keys as PEM, or GPG keys, without a passphrase. You can enter several.</p>
                 </section>
               </template>
 
               <template x-if="mode === 'encrypt'">
                 <section>
                   <div class="row">
-                    <label for="recipients" class="font-semibold">Recipients (age public keys)</label>
-                    <button type="button" class="btn" @click="generate()">Generate key pair</button>
+                    <label for="recipients" class="font-semibold">Recipients (public keys)</label>
+                    <div class="flex flex-wrap gap-2">
+                      <template x-for="c in created" :key="c.kind">
+                        <button type="button" class="btn" @click="useKey('recipients', c.files[1])" x-text="'Use new ' + c.label + ' key'"></button>
+                      </template>
+                      <button type="button" class="btn" @click="pick('recipientsPicker')">Load key file</button>
+                      <input x-ref="recipientsPicker" type="file" hidden aria-label="Load a public key file" @change="keysPicked($event, 'recipients')" />
+                    </div>
                   </div>
                   <textarea
                     id="recipients"
@@ -132,65 +198,14 @@
                     aria-describedby="recipients-hint"
                     :aria-invalid="recipientError !== ''"
                     x-model="recipients"
-                    @input="changed()"
+                    @input="recipientsChanged()"
                   ></textarea>
                   <p
                     id="recipients-hint"
                     class="mt-1 text-sm"
                     :class="recipientError ? 'text-danger' : 'text-muted'"
-                    x-text="recipientError || 'One key per line. Each of them will be able to decrypt the file.'"
+                    x-text="recipientError || 'age, RSA (PEM or ssh-rsa) or GPG keys. Each of them will be able to decrypt the file.'"
                   ></p>
-                  <template x-if="pair">
-                    <div x-data="{ shown: false }" class="mt-4 rounded-md border border-control p-4">
-                      <div class="row">
-                        <h2>New key pair</h2>
-                        <button type="button" class="btn" @click="addRecipient(pair.recipient)">Add as recipient</button>
-                      </div>
-                      <dl class="space-y-3 text-sm">
-                        <div>
-                          <dt class="font-semibold">Public key</dt>
-                          <dd class="flex items-center justify-between gap-3">
-                            <span class="code break-all" x-text="pair.recipient"></span>
-                            <button
-                              type="button"
-                              class="btn"
-                              x-data="copyButton"
-                              :aria-label="state === 'Copy' ? 'Copy public key' : null"
-                              @click="copy(pair.recipient)"
-                              @blur="state = 'Copy'"
-                              x-text="state"
-                            ></button>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt class="font-semibold">Private key</dt>
-                          <dd class="flex items-center justify-between gap-3">
-                            <span class="code break-all" x-text="shown ? pair.identity : 'AGE-SECRET-KEY-1••••••••••••'"></span>
-                            <span class="flex gap-2">
-                              <button
-                                type="button"
-                                class="btn"
-                                :aria-pressed="shown"
-                                :aria-label="shown ? 'Hide private key' : 'Reveal private key'"
-                                @click="shown = !shown"
-                                x-text="shown ? 'Hide' : 'Reveal'"
-                              ></button>
-                              <button
-                                type="button"
-                                class="btn"
-                                x-data="copyButton"
-                                :aria-label="state === 'Copy' ? 'Copy private key' : null"
-                                @click="copy(pair.identity)"
-                                @blur="state = 'Copy'"
-                                x-text="state"
-                              ></button>
-                            </span>
-                          </dd>
-                        </div>
-                      </dl>
-                      <p class="mt-3 text-sm">Save the private key now. This page forgets it, and without it the file cannot be decrypted.</p>
-                    </div>
-                  </template>
                 </section>
               </template>
 
@@ -212,54 +227,16 @@
                 </section>
               </template>
 
-              <template x-if="mode === 'rsa'">
-                <section class="space-y-4">
-                  <h2>New RSA signing key</h2>
-                  <div class="flex flex-wrap gap-4">
-                    <div>
-                      <label for="rsa-kind" class="mb-2 block font-semibold">Key format</label>
-                      <select id="rsa-kind" class="field min-h-11 !w-auto text-sm" aria-describedby="rsa-hint" x-model="rsaKind" @change="changed()">
-                        <option value="pem">PEM</option>
-                        <option value="gpg">GPG</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="rsa-bits" class="mb-2 block font-semibold">Size</label>
-                      <select id="rsa-bits" class="field min-h-11 !w-auto text-sm" x-model="rsaBits" @change="changed()">
-                        <option value="2048">2048 bits</option>
-                        <option value="3072">3072 bits</option>
-                        <option value="4096">4096 bits</option>
-                      </select>
-                    </div>
-                  </div>
-                  <p
-                    id="rsa-hint"
-                    class="hint"
-                    x-text="rsaKind === 'gpg' ? 'For signing Git commits, packages or files with GnuPG.' : 'For signing tokens, files or releases, for example with OpenSSL.'"
-                  ></p>
-                  <template x-if="rsaKind === 'gpg'">
-                    <div class="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <label for="gpg-name" class="mb-2 block font-semibold">Name</label>
-                        <input id="gpg-name" type="text" class="field min-h-11" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" x-model="gpgName" @input="changed()" />
-                      </div>
-                      <div>
-                        <label for="gpg-email" class="mb-2 block font-semibold">Email</label>
-                        <input
-                          id="gpg-email"
-                          type="text"
-                          inputmode="email"
-                          class="field min-h-11"
-                          autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true"
-                          aria-describedby="gpg-hint"
-                          x-model="gpgEmail"
-                          @input="changed()"
-                        />
-                      </div>
-                      <p id="gpg-hint" class="hint sm:col-span-2">Both are written in the public key. To sign Git commits, use the email of your Git account.</p>
-                    </div>
-                  </template>
-                </section>
+              <template x-if="mode !== 'keys'">
+                <details class="text-sm">
+                  <summary class="min-h-11 cursor-pointer font-semibold">Which keys work with which files?</summary>
+                  <ul class="list-disc space-y-1 pl-5">
+                    <li><strong>SOPS files</strong> (YAML, JSON, dotenv, binary): age, RSA and GPG keys, alone or together. Any one of the matching private keys opens the file.</li>
+                    <li><strong>age files:</strong> age and RSA keys.</li>
+                    <li><strong>GPG messages:</strong> GPG keys only.</li>
+                    <li>With the sops command, set SOPS_AGE_KEY_FILE to an age private key file, or SOPS_AGE_SSH_PRIVATE_KEY_FILE to an RSA one. GPG keys come from your GnuPG keyring.</li>
+                  </ul>
+                </details>
               </template>
 
               <section aria-live="polite">
@@ -300,9 +277,9 @@
                 </template>
               </section>
 
-              <template x-if="mode === 'rsa' && rsaFiles.length">
+              <template x-if="mode === 'keys' && files.length">
                 <section class="space-y-6">
-                  <template x-for="file in rsaFiles" :key="file.name">
+                  <template x-for="file in files" :key="file.text">
                     <div x-data="{ shown: false }">
                       <div class="row">
                         <h2 x-text="file.label"></h2>
@@ -338,7 +315,8 @@
                     </div>
                   </template>
                   <p class="text-sm">
-                    Save the private key now: this page forgets it. It has no passphrase, so keep the file somewhere safe. Share only the public key.
+                    Save the private key now: this page forgets it. It has no passphrase, so keep the file somewhere safe. Share only the public key. Until you wipe
+                    or leave the page, Encrypt and Decrypt offer to use this key.
                   </p>
                 </section>
               </template>
@@ -354,7 +332,7 @@
               before you reconnect.
             </p>
             <ul class="list-disc space-y-1 pl-5">
-              <li>Encryption runs in this tab, with the official age library, OpenPGP.js for GPG keys, and your browser's own cryptography.</li>
+              <li>Encryption runs in this tab, with the official age library, OpenPGP.js for GPG, and your browser's own cryptography.</li>
               <li>The page's security policy blocks all connections to servers once it has loaded.</li>
               <li>It has no account, no cookies, no analytics, and writes nothing to browser storage.</li>
               <li>Wipe all, leaving the page, or 5 minutes without activity clears every field.</li>

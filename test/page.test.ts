@@ -59,6 +59,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   const output = () => page.locator('pre');
   const mode = (name: string) => page.locator('label', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).click();
   const decryptFixture = async () => {
+    await mode('decrypt');
     await page.fill('#input', fixture('example.enc.yaml'));
     await page.fill('#keys', fixture('keys.txt'));
     await page.locator('section[aria-live] button').first().click();
@@ -66,14 +67,22 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   };
 
   it('encrypts with a generated key, then decrypts', async () => {
+    await page.selectOption('#key-type', 'age');
+    await button('generate').click();
+    await button('Reveal private key').click();
+    expect(await output().first().textContent()).toMatch(/^AGE-SECRET-KEY-1/);
+    await page.selectOption('#key-type', 'rsa');
+    await button('generate').click();
+    await button('Download rsa-public.pub').waitFor();
     await mode('encrypt');
     await page.fill('#input', 'password: page-secret\n');
     await expect.poll(() => page.locator('#format option').first().textContent()).toBe('Detect: SOPS YAML');
-    await button('Generate key pair').click();
-    await button('Reveal private key').click();
-    const key = (await page.locator('dd span.code').nth(1).textContent())!;
-    expect(key).toMatch(/^AGE-SECRET-KEY-1/);
-    await button('Add as recipient').click();
+    await page.fill('#recipients', 'nope');
+    await expect.poll(() => page.getAttribute('#recipients', 'aria-invalid')).toBe('true');
+    await page.fill('#recipients', '');
+    await button('Use new age key').click();
+    await button('Use new RSA key').click();
+    await expect.poll(() => page.getAttribute('#recipients', 'aria-invalid')).toBeNull();
     await page.fill('#regex', '(');
     await expect.poll(() => page.getAttribute('#regex', 'aria-invalid')).toBe('true');
     await page.fill('#regex', '');
@@ -85,7 +94,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     await mode('decrypt');
     expect(await output().count()).toBe(0);
     await page.fill('#input', encrypted);
-    await page.fill('#keys', key);
+    await button('Use new RSA key').click();
     await button('decrypt').click();
     await output().waitFor();
     expect(await page.content()).not.toContain('page-secret');
@@ -95,11 +104,12 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
 
   it('loads files, downloads the result and reports errors', async () => {
     const upload = (label: string, name: string) => page.getByLabel(label).setInputFiles(join(import.meta.dirname, 'fixtures', name));
+    await mode('decrypt');
     await upload('Load the file to process', 'plain-age-binary.enc.age');
     await expect.poll(() => page.getAttribute('#input', 'placeholder')).toMatch(/^Binary file loaded/);
     await button('decrypt').click();
     await page.getByRole('alert').waitFor();
-    await upload('Load a keys.txt file', 'keys.txt');
+    await upload('Load a private key file', 'keys.txt');
     await expect.poll(() => page.getByRole('alert').count()).toBe(0);
     await expect.poll(() => page.inputValue('#keys')).toContain('AGE-SECRET-KEY-');
     await button('decrypt').click();
@@ -109,7 +119,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   });
 
   it('creates an RSA key pair that OpenSSL can sign and verify with', async () => {
-    await mode('RSA key');
+    await mode('keys');
     await page.selectOption('#rsa-bits', '2048');
     await button('generate').click();
     const dir = mkdtempSync(join(tmpdir(), 'dekrypt-rsa-'));
@@ -143,8 +153,8 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
   });
 
   it('creates a GPG key pair that GnuPG can sign and verify with', async () => {
-    await mode('RSA key');
-    await page.selectOption('#rsa-kind', 'gpg');
+    await mode('keys');
+    await page.selectOption('#rsa-format', 'gpg');
     await page.selectOption('#rsa-bits', '2048');
     await page.fill('#gpg-name', 'Zoé Test');
     await page.fill('#gpg-email', 'wrong');
@@ -163,7 +173,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
         await download.saveAs(join(home, name));
         gpg(home, '--import', join(home, name));
       }
-      expect(gpg(signer, '--list-secret-keys', '--with-colons')).toMatch(/^sec:[^:]*:2048:1:.*:scSC:/m);
+      expect(gpg(signer, '--list-secret-keys', '--with-colons')).toMatch(/^sec:[^:]*:2048:1:.*:(?=[^:]*S)(?=[^:]*E)[a-zA-Z]+:/m);
       writeFileSync(message, 'signed');
       gpg(signer, '--output', signature, '--detach-sign', message);
       expect(gpg(verifier, '--verify', signature, message)).toMatch(/GOODSIG \w+ Zoé Test <zoe@example.com>/);
@@ -187,7 +197,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
         await page.evaluate(async () => {
           window.dispatchEvent(new PageTransitionEvent('pagehide'));
           await Promise.resolve();
-          return document.querySelector<HTMLTextAreaElement>('#keys')!.value + (document.querySelector('pre')?.textContent ?? '');
+          return (document.querySelector<HTMLTextAreaElement>('#keys')?.value ?? '') + (document.querySelector('pre')?.textContent ?? '');
         }),
       ).toBe(''),
   };
@@ -197,6 +207,7 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     expect(await output().textContent()).toContain('fixture-secret');
     await wipes[name]();
     await expect.poll(() => output().count()).toBe(0);
+    await mode('decrypt');
     expect([await page.inputValue('#input'), await page.inputValue('#keys')]).toEqual(['', '']);
     expect(await page.content()).not.toContain('fixture-secret');
   });
