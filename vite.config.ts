@@ -27,4 +27,6 @@ export default defineConfig({
   ],
   // The preload polyfill can call fetch().
   build: { target: 'es2022', modulePreload: { polyfill: false } },
+  // The agent skills in .agents ship their own tests.
+  test: { dir: 'test' },
 });

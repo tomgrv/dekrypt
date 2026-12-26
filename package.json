@@ -1,17 +1,74 @@
 {
   "name": "dekrypt",
-  "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
-    "test": "vitest run"
+  "config": {
+    "commitizen": {
+      "path": "@commitlint/cz-commitlint"
+    }
+  },
+  "bump-changelog": {
+    "types": [
+      {
+        "type": "feat",
+        "section": "Features"
+      },
+      {
+        "type": "fix",
+        "section": "Bug Fixes"
+      }
+    ]
+  },
+  "bump-version": {
+    "files": [
+      {
+        "filename": "composer.json",
+        "type": "json"
+      },
+      {
+        "filename": "package.json",
+        "type": "json"
+      },
+      {
+        "filename": "package.json",
+        "type": "json@ws"
+      },
+      {
+        "filename": "devcontainer-feature.json",
+        "type": "json@ws"
+      },
+      {
+        "filename": "VERSION",
+        "type": "plain-text"
+      }
+    ]
+  },
+  "commit-and-tag-version": {
+    "scripts": {
+      "prebump": "gitversion -config .gitversion -showvariable SemVer"
+    }
+  },
+  "commitlint": {
+    "extends": [
+      "@commitlint/config-conventional",
+      "@commitlint/config-workspace-scopes"
+    ],
+    "rules": {
+      "subject-case": [
+        2,
+        "never",
+        [
+          "start-case",
+          "pascal-case",
+          "upper-case"
+        ]
+      ]
+    }
   },
   "dependencies": {
     "@alpinejs/csp": "3.17.6",
     "age-encryption": "0.4.0",
+    "openpgp": "6.3.3",
     "yaml": "2.9.1"
   },
   "devDependencies": {
@@ -19,10 +76,94 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/alpinejs": "3.17.0",
     "@types/node": "26.6.12",
+    "husky": "*",
+    "npm-check-updates": "*",
     "playwright-core": "1.66.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
     "vite": "8.4.6",
     "vitest": "5.1.2"
+  },
+  "git-precommit-checks": {
+    "rules": [
+      {
+        "message": "You've got leftover conflict markers",
+        "regex": "/^[<>|=]{4,}/m"
+      },
+      {
+        "filter": "(^package\\.json|\\.git-precommit-checks.json)$",
+        "message": "You have unfinished devs",
+        "nonBlocking": "true",
+        "regex": "(?:FIXME|TODO)"
+      }
+    ]
+  },
+  "lint-staged": {
+    "!(*schema|*lock).json": [
+      "json-normalize -c -w -a -i -t 4 -f local -l true"
+    ],
+    "!(templates/**/*|.agents/**|**/*lock|*lock).{js,jsx,ts,tsx,md,html,css,vue,yaml,yml,json}": [
+      "npx --yes prettier --write"
+    ],
+    "composer.json": [
+      "composer validate --no-check-all --no-check-lock --no-check-publish"
+    ],
+    "package.json": [
+      "npm pkg fix"
+    ]
+  },
+  "optionalDependencies": {
+    "@tomgrv/devcontainer-features-common-utils": ">=5"
+  },
+  "peerDependencies": {
+    "@commitlint/cli": "*",
+    "@commitlint/config-conventional": "*",
+    "@commitlint/core": "*",
+    "@commitlint/cz-commitlint": "*",
+    "commitizen": "*",
+    "git-precommit-checks": "^3",
+    "prettier": "^3",
+    "prettier-plugin-sh": "*"
+  },
+  "prettier": {
+    "insertPragma": true,
+    "overrides": [
+      {
+        "files": "*.yml",
+        "options": {
+          "tabWidth": 2,
+          "useTabs": false
+        }
+      },
+      {
+        "files": "*.json",
+        "options": {
+          "tabWidth": 4,
+          "useTabs": false
+        }
+      }
+    ],
+    "plugins": [
+      "prettier-plugin-sh"
+    ],
+    "semi": false,
+    "singleQuote": true,
+    "tabWidth": 4,
+    "trailingComma": "es5"
+  },
+  "private": true,
+  "scripts": {
+    "build": "tsc && vite build",
+    "dev": "vite",
+    "lint": "npx --yes lint-staged -p false",
+    "prepare": "sh .husky/install.sh || echo 'Husky not installed'",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "update": "npm-check-updates -i -u",
+    "update-all": "npm run update -w --root"
+  },
+  "validate-branch-name": {
+    "errorMsg": "Please use a branch name that follows the pattern: (main|develop) or (feature|bugfix|release|hotfix|support|copilot|claude)/<description>.\nUse git push --no-verify to bypass this check if necessary.",
+    "pattern": "^(main|develop){1}$|^(feature|bugfix|release|hotfix|support|copilot|claude)/.+$"
   }
 }

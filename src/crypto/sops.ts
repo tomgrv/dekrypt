@@ -1,7 +1,9 @@
 import { ageDecrypt, ageEncrypt } from './age';
 import { emitDotenv, flattenMetadata, nestMetadata, parseDotenv } from './dotenv';
 import { DekryptError, fail } from './errors';
+import { gpgDecrypt, gpgEncrypt } from './gpg';
 import { emitJson, parseJson } from './json';
+import type { Identities, Recipients } from './keys';
 import { Comment, containerPaths, leafText, MapNode, Time, walk, type Leaf, type Value } from './tree';
 import { emitYaml, parseYaml } from './yaml';
 
@@ -155,7 +157,7 @@ function emit(docs: MapNode[], format: SopsFormat): string {
 export async function sopsEncrypt(
   input: Uint8Array,
   format: SopsFormat,
-  recipients: string[],
+  recipients: Recipients,
   encryptedRegex = '',
 ): Promise<string> {
   const docs = parse(input, format, false);
@@ -171,9 +173,14 @@ export async function sopsEncrypt(
   const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt']);
   const age: MapNode[] = [];
   // One age file per recipient: SOPS stores each separately. Keys are alphabetical, as the sops CLI writes them.
-  for (const recipient of recipients) {
+  for (const { name, recipient } of recipients.age) {
     const enc = await ageEncrypt(rawKey, [recipient]);
-    age.push(new MapNode([['enc', enc.endsWith('\n') ? enc : `${enc}\n`], ['recipient', recipient]]));
+    age.push(new MapNode([['enc', enc.endsWith('\n') ? enc : `${enc}\n`], ['recipient', name]]));
+  }
+  const lastmodified = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  const pgp: MapNode[] = [];
+  for (const recipient of recipients.gpg) {
+    pgp.push(new MapNode([['created_at', lastmodified], ['enc', await gpgEncrypt(rawKey, [recipient])], ['fp', recipient.getFingerprint().toUpperCase()]]));
   }
   rawKey.fill(0);
 
@@ -194,9 +201,9 @@ export async function sopsEncrypt(
   }
   if (encryptedRegex && !matched) fail('input', 'The encrypted_regex matches no key with a value, so the whole file would stay in plaintext.');
 
-  const lastmodified = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const metadata: [string, Value][] = [
-    ['age', age],
+    ...(age.length ? [['age', age] as [string, Value]] : []),
+    ...(pgp.length ? [['pgp', pgp] as [string, Value]] : []),
     [rule.name, rule.value],
     ['lastmodified', lastmodified],
     ['mac', await encryptValue(await mac.digest(), key, lastmodified)],
@@ -221,17 +228,22 @@ function readMetadata(docs: MapNode[]) {
   if (text('unencrypted_comment_regex') || text('encrypted_comment_regex'))
     fail('unsupported', 'This file selects values with comment rules, which are not supported.');
 
-  const age = sops.get('age');
-  if (!Array.isArray(age) || !age.length) return fail('unsupported', 'This file has no age recipient. Only age keys are supported.');
-  const enc = age.map((entry) => {
-    const value = entry instanceof MapNode ? entry.get('enc') : undefined;
-    return typeof value === 'string' ? value : fail('malformed', 'The SOPS metadata is damaged.');
-  });
+  const encOf = (kind: 'age' | 'pgp'): string[] => {
+    const entries = sops.get(kind);
+    if (!Array.isArray(entries)) return [];
+    return entries.map((entry) => {
+      const value = entry instanceof MapNode ? entry.get('enc') : undefined;
+      return typeof value === 'string' ? value : fail('malformed', 'The SOPS metadata is damaged.');
+    });
+  };
+  const [age, pgp] = [encOf('age'), encOf('pgp')];
+  if (!age.length && !pgp.length) fail('unsupported', 'This file has no age, RSA or GPG recipient. Cloud keys are not supported.');
 
   const rules = RULES.map((name): Rule => ({ name, value: text(name) })).filter((r) => r.value);
   if (rules.length > 1) fail('malformed', 'The SOPS metadata sets more than one encryption rule.');
   return {
-    enc,
+    age,
+    pgp,
     rule: rules[0] ?? ({ name: 'unencrypted_suffix', value: '_unencrypted' } as Rule),
     mac: text('mac'),
     lastmodified: text('lastmodified'),
@@ -239,16 +251,16 @@ function readMetadata(docs: MapNode[]) {
   };
 }
 
-export async function sopsDecrypt(input: Uint8Array, format: SopsFormat, identities: string[]): Promise<Uint8Array> {
+export async function sopsDecrypt(input: Uint8Array, format: SopsFormat, identities: Identities): Promise<Uint8Array> {
   const docs = parse(input, format, true);
   const meta = readMetadata(docs);
   const shouldEncrypt = matcher(meta.rule);
 
   let rawKey: Uint8Array | undefined;
   let damaged: unknown;
-  for (const enc of meta.enc) {
+  for (const open of [...meta.age.map((enc) => () => ageDecrypt(enc, identities.age)), ...meta.pgp.map((enc) => () => gpgDecrypt(enc, identities.gpg))]) {
     try {
-      rawKey = await ageDecrypt(enc, identities);
+      rawKey = await open();
     } catch (e) {
       damaged = e;
     }

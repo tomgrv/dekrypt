@@ -1,10 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compileRegex, decrypt, detectFormat, encrypt, generateKeyPair, parseRecipients, type Format } from '../src/crypto';
+import { compileRegex, decrypt, detectFormat, encrypt, generateGpgKeyPair, generateKeyPair, generateRsaKeyPair, parseRecipients, type Format } from '../src/crypto';
 import { formatFloat } from '../src/crypto/tree';
 import { resolvePlain } from '../src/crypto/yaml';
 
 const pair = await generateKeyPair();
+const pq = await generateKeyPair(true);
+const rsa = await generateRsaKeyPair(2048);
+const gpg = await generateGpgKeyPair(2048, 'Test', 'test@example.com');
 const bytes = (s: string) => new TextEncoder().encode(s);
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 const seal = (s: string, f: Format, regex?: string) => encrypt(bytes(s), f, pair.recipient, regex);
@@ -124,19 +127,62 @@ describe('keys', () => {
     expect(await open(await seal('a: 1\n', 'yaml'), 'yaml', file)).toBe('a: 1\n');
   });
 
+  it.each([
+    ['post-quantum age', pq.recipient, pq.identity],
+    ['RSA PEM', rsa.publicKey, rsa.privateKey],
+    ['RSA in SSH form', `${rsa.sshPublicKey.trim()} me@host\n`, rsa.privateKey],
+    ['GPG', gpg.publicKey, gpg.privateKey],
+  ])('%s keys open every format', async (_, recipient, identity) => {
+    for (const [f, s] of [['yaml', 'a: 1\n'], ['json', '{\n\t"a": 1\n}\n'], ['dotenv', 'A=1\n'], ['binary', 'x'], ['age', 'x']] as const) {
+      const sealed = await encrypt(bytes(s), f, recipient);
+      expect(detectFormat(bytes(sealed), 'decrypt')).toBe(f);
+      expect(await open(sealed, f, identity)).toBe(s);
+      await expect(open(sealed, f), f).rejects.toEqual(code('no-match'));
+    }
+  });
+
+  it('any key of a mixed SOPS file opens it', async () => {
+    const all = [pair.recipient, rsa.publicKey, rsa.sshPublicKey, gpg.publicKey].join('\n');
+    for (const [f, s] of [['yaml', 'a: 1\n'], ['dotenv', 'A=1\n']] as const) {
+      const sealed = await encrypt(bytes(s), f, all);
+      expect(sealed.split('ssh-rsa AAAA').length).toBe(2);
+      for (const key of [pair.identity, rsa.privateKey, gpg.privateKey]) expect(await open(sealed, f, key)).toBe(s);
+      expect(await open(sealed, f, `# mine\n${rsa.privateKey}\n${gpg.privateKey}${pair.identity}`)).toBe(s);
+    }
+    await expect(encrypt(bytes('x'), 'age', all)).rejects.toEqual(code('input'));
+  });
+
+  it('a damaged GPG message', async () => {
+    const message = await encrypt(bytes('some text'), 'age', gpg.publicKey);
+    const lines = message.split('\n');
+    lines[lines.length - 4] = lines[lines.length - 4].replace(/^./, (c) => (c === 'A' ? 'B' : 'A'));
+    await expect(open(lines.join('\n'), 'age', gpg.privateKey)).rejects.toEqual(expect.objectContaining({ code: expect.stringMatching(/integrity|malformed/) }));
+  });
+
+  it('refuses to mix post-quantum keys with others', async () => {
+    for (const other of [pair.recipient, rsa.publicKey, gpg.publicKey]) await expect(parseRecipients(`${pq.recipient}\n${other}`)).rejects.toEqual(code('invalid-key'));
+  });
+
+  it('refuses keys of the wrong kind', async () => {
+    const cut = (s: string) => s.slice(0, s.length / 2);
+    for (const r of [rsa.privateKey, gpg.privateKey, cut(rsa.publicKey), cut(gpg.publicKey), 'ssh-rsa AAAA', 'ssh-ed25519 AAAA']) await expect(parseRecipients(r), r).rejects.toEqual(code('invalid-key'));
+    const sealed = await seal('a: 1\n', 'yaml');
+    for (const k of [rsa.publicKey, gpg.publicKey, cut(rsa.privateKey), cut(gpg.privateKey), rsa.privateKey.replaceAll('PRIVATE', 'RSA PRIVATE')]) await expect(open(sealed, 'yaml', k), k).rejects.toEqual(code('invalid-key'));
+  });
+
   it('invalid keys, without repeating them', async () => {
     const bad = pair.identity.slice(0, -1);
     const error = await open(await seal('a: 1\n', 'yaml'), 'yaml', bad).catch((e: Error) => e);
     expect(error).toEqual(code('invalid-key'));
     expect((error as Error).message).not.toContain(bad.slice(16));
-    for (const r of ['', 'age1abc', pair.identity, `${pair.recipient}x`]) expect(() => parseRecipients(r)).toThrow();
+    for (const r of ['', 'age1abc', pair.identity, `${pair.recipient}x`]) await expect(parseRecipients(r)).rejects.toEqual(code('invalid-key'));
   });
 });
 
 describe('refusals', () => {
   const swap = async (from: RegExp, to: string) => (await seal('a: 1\n', 'yaml')).replace(from, to);
   it('unsupported metadata', async () => {
-    await expect(open(await swap(/ {4}age:/, '    pgp:'), 'yaml')).rejects.toEqual(code('unsupported'));
+    await expect(open(await swap(/ {4}age:/, '    kms:'), 'yaml')).rejects.toEqual(code('unsupported'));
     await expect(open(await swap(/^sops:/m, 'sops:\n    shamir_threshold: 2'), 'yaml')).rejects.toEqual(code('unsupported'));
     await expect(open(await swap(/^sops:/m, 'sops:\n    encrypted_comment_regex: x'), 'yaml')).rejects.toEqual(code('unsupported'));
   });
@@ -186,6 +232,7 @@ it('never touches the network, storage or the console', async () => {
     vi.stubGlobal(name, trap(name));
   }
   for (const [f, s] of [['yaml', YAML], ['json', JSON_TEXT], ['dotenv', DOTENV], ['binary', 'x'], ['age', 'x']] as const) await open(await seal(s, f), f);
+  for (const k of [rsa, gpg]) await open(await encrypt(bytes('a: 1'), 'yaml', k.publicKey), 'yaml', k.privateKey);
   vi.unstubAllGlobals();
   expect(touched).toEqual([]);
 });

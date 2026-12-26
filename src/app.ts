@@ -6,10 +6,13 @@ import {
   DekryptError,
   detectFormat,
   encrypt,
+  generateGpgKeyPair,
   generateKeyPair,
+  generateRsaKeyPair,
   parseRecipients,
   type Format,
   type Mode,
+  type RsaBits,
 } from './crypto';
 
 const IDLE_MS = 5 * 60_000;
@@ -20,10 +23,10 @@ const FORMATS: Record<Format, { label: string; ext: string }> = {
   json: { label: 'SOPS JSON', ext: 'json' },
   dotenv: { label: 'SOPS dotenv', ext: 'env' },
   binary: { label: 'SOPS binary', ext: 'bin' },
-  age: { label: 'age', ext: 'txt' },
+  age: { label: 'age or GPG', ext: 'txt' },
 };
 
-const messageOf = (e: unknown) => (e instanceof DekryptError ? e.message : 'Something went wrong while processing this file.');
+const messageOf = (e: unknown) => (e instanceof DekryptError ? e.message : 'Something went wrong.');
 
 const check = (run: () => unknown): string => {
   try {
@@ -84,6 +87,29 @@ export const app = () =>
     },
   });
 
+interface KeyFile {
+  label: string;
+  name: string;
+  text: string;
+  secret: boolean;
+}
+
+const KINDS = {
+  pem: {
+    label: 'RSA',
+    files: ['rsa-private.pem', 'rsa-public.pem', 'rsa-public.pub'],
+    hint: 'To sign with OpenSSL, or to encrypt with SOPS and age, which read the public key in SSH format.',
+  },
+  gpg: { label: 'GPG', files: ['gpg-private.asc', 'gpg-public.asc'], hint: 'An RSA key for GnuPG: to sign Git commits, packages or files, or to encrypt with SOPS and GnuPG.' },
+  age: { label: 'age', files: ['keys.txt', 'age-public.txt'], hint: 'The simplest choice to encrypt with SOPS or age. It cannot sign.' },
+  pq: {
+    label: 'post-quantum age',
+    files: ['keys-pq.txt', 'age-pq-public.txt'],
+    hint: 'An age key that also resists future quantum computers. It needs sops 3.12 or age 1.3, or later, and cannot be mixed with other keys in one file.',
+  },
+};
+type Kind = keyof typeof KINDS;
+
 interface Output {
   bytes: Uint8Array;
   /** Null when the content is not text. */
@@ -94,7 +120,7 @@ interface Output {
 export const session = () =>
   component({
     formats: FORMATS,
-    mode: 'decrypt' as Mode,
+    mode: 'keys' as Mode | 'keys',
     text: '',
     /** Exact file content. Kept until the text is edited, because a text box normalizes line endings. */
     file: null as Uint8Array | null,
@@ -103,8 +129,18 @@ export const session = () =>
     keys: '',
     showKeys: false,
     recipients: '',
+    recipientError: '',
     regex: '',
-    pair: null as { identity: string; recipient: string } | null,
+    kinds: KINDS,
+    keyType: 'rsa' as 'rsa' | 'age',
+    rsaFormat: 'pem' as 'pem' | 'gpg',
+    ageFormat: 'age' as 'age' | 'pq',
+    gpgName: '',
+    gpgEmail: '',
+    // Text, because it is bound to a select.
+    rsaBits: '3072',
+    /** The latest key of each kind: its private file first, then its public ones. */
+    created: [] as { kind: Kind; label: string; files: KeyFile[] }[],
     output: null as Output | null,
     revealed: false,
     error: '',
@@ -128,7 +164,7 @@ export const session = () =>
     // Stored rather than computed on demand: it reads the whole input, and the page uses it in several places.
     detect() {
       const bytes = this.bytes();
-      this.detected = bytes.length ? detectFormat(bytes, this.mode) : null;
+      this.detected = bytes.length && this.mode !== 'keys' ? detectFormat(bytes, this.mode) : null;
     },
     modeChanged() {
       this.changed();
@@ -150,8 +186,15 @@ export const session = () =>
     get inputPlaceholder(): string {
       return this.file?.length && !this.text ? `Binary file loaded (${this.file.length} bytes)` : 'Paste here, or drop a file';
     },
-    get recipientError(): string {
-      return this.recipients.trim() ? check(() => parseRecipients(this.recipients)) : '';
+    get submitLabel(): string {
+      if (this.busy) return 'Working…';
+      return this.mode === 'keys' ? 'generate' : this.mode;
+    },
+    get kind(): Kind {
+      return this.keyType === 'age' ? this.ageFormat : this.rsaFormat;
+    },
+    get files(): KeyFile[] {
+      return this.created.find((c) => c.kind === this.kind)?.files ?? [];
     },
     get regexUsed(): boolean {
       return this.format !== 'age' && this.format !== 'binary';
@@ -204,22 +247,34 @@ export const session = () =>
       event.preventDefault();
       void this.loadInput(event.dataTransfer.files[0]);
     },
-    keysPicked(event: Event) {
+    keysPicked(event: Event, field: 'keys' | 'recipients') {
       void this.load(takeFile(event), (bytes) => {
         const text = decodeUtf8(bytes);
         if (text === undefined) this.error = 'The key file is not a text file.';
-        else this.keys = text;
+        else {
+          this[field] = text;
+          void this.recipientsChanged();
+        }
       });
     },
 
-    async generate() {
-      const id = this.run;
-      const created = await generateKeyPair();
-      if (id === this.run) this.pair = created;
-    },
-    addRecipient(recipient: string) {
+    async recipientsChanged() {
       this.changed();
-      this.recipients = [this.recipients.trim(), recipient].filter(Boolean).join('\n');
+      const text = this.recipients;
+      const error = text.trim() ? await parseRecipients(text).then(() => '', messageOf) : '';
+      if (text === this.recipients) this.recipientError = error;
+    },
+    useKey(field: 'keys' | 'recipients', file: KeyFile) {
+      const key = file.text.trim();
+      if (!this[field].includes(key)) this[field] = [this[field].trim(), key].filter(Boolean).join('\n');
+      void this.recipientsChanged();
+    },
+    async createKeys(): Promise<{ privateKey: string; publicKey: string; sshPublicKey?: string }> {
+      const bits = Number(this.rsaBits) as RsaBits;
+      if (this.kind === 'pem') return generateRsaKeyPair(bits);
+      if (this.kind === 'gpg') return generateGpgKeyPair(bits, this.gpgName, this.gpgEmail);
+      const { identity, recipient } = await generateKeyPair(this.kind === 'pq');
+      return { privateKey: `${identity}\n`, publicKey: `${recipient}\n` };
     },
 
     async submit() {
@@ -228,6 +283,28 @@ export const session = () =>
       this.busy = true;
       try {
         const { mode } = this;
+        if (mode === 'keys') {
+          const { kind } = this;
+          const { label, files } = KINDS[kind];
+          const title = kind === 'pq' ? 'Post-quantum age' : label;
+          const size = this.keyType === 'age' ? '' : `, ${this.rsaBits} bits`;
+          const { privateKey, publicKey, sshPublicKey } = await this.createKeys();
+          if (id === this.run) {
+            this.created = [
+              ...this.created.filter((c) => c.kind !== kind),
+              {
+                kind,
+                label,
+                files: [
+                  { label: `${title} private key${size}`, name: files[0], text: privateKey, secret: true },
+                  { label: `${title} public key${size}`, name: files[1], text: publicKey, secret: false },
+                  ...(sshPublicKey ? [{ label: `${label} public key, SSH format`, name: files[2], text: sshPublicKey, secret: false }] : []),
+                ],
+              },
+            ];
+          }
+          return;
+        }
         const format = this.format ?? 'yaml';
         const bytes =
           mode === 'decrypt'
@@ -246,13 +323,13 @@ export const session = () =>
     download() {
       if (!this.output) return;
       const { bytes, format } = this.output;
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download =
-        this.mode === 'decrypt' ? `decrypted.${FORMATS[format].ext}` : format === 'age' ? 'encrypted.age' : `encrypted.${format === 'binary' ? 'json' : FORMATS[format].ext}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      save(
+        new Uint8Array(bytes),
+        this.mode === 'decrypt' ? `decrypted.${FORMATS[format].ext}` : format === 'age' ? (this.output.text?.startsWith('-----BEGIN PGP') ? 'encrypted.asc' : 'encrypted.age') : `encrypted.${format === 'binary' ? 'json' : FORMATS[format].ext}`,
+      );
+    },
+    downloadKey(file: KeyFile) {
+      save(file.text, file.name);
     },
   });
 
@@ -266,6 +343,15 @@ export const copyButton = () =>
       );
     },
   });
+
+function save(content: BlobPart, name: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /** Empties the picker, so that picking the same file again works. */
 function takeFile(event: Event): File | undefined {

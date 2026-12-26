@@ -1,0 +1,30 @@
+# @format
+
+name: 'Clean Branches'
+
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  clean-branches:
+    name: Clean branches
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Clean branches
+        uses: tomgrv/actions/clean-branches@v5
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
