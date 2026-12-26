@@ -17,11 +17,14 @@ With real secrets, load the page, go offline, then enter your key.
 
 | Type | Created as | Accepted | Signs | Encrypts |
 | --- | --- | --- | --- | --- |
-| age | `age1...` | also post-quantum `age1pq1...` | no | SOPS, age |
+| age | `age1...` | `age1...` | no | SOPS, age |
+| age, post-quantum | `age1pq1...` | `age1pq1...` | no | SOPS, age |
 | RSA, PEM | PKCS#8 and SPKI, plus the SSH form of the public key | also `ssh-rsa ...` public keys | yes, with OpenSSL | SOPS, age |
 | RSA, GPG | signing key with an encryption subkey | any GPG key without a passphrase | yes, with GnuPG | SOPS, GPG |
 
 RSA keys have 2048, 3072 or 4096 bits. New keys have no passphrase, and GPG keys have no expiry date: `gpg --edit-key` can add both.
+
+Post-quantum keys need `sops` 3.12 or `age` 1.3, or later. A file cannot mix them with other keys, because that would remove the protection.
 
 SOPS and age take RSA keys as SSH keys. Outside this page, use the `ssh-rsa ...` form as the recipient, and give the private key to `sops` with `SOPS_AGE_SSH_PRIVATE_KEY_FILE` or to `age` with `-i`.
 

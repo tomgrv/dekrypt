@@ -102,6 +102,11 @@ const KINDS = {
   },
   gpg: { label: 'GPG', files: ['gpg-private.asc', 'gpg-public.asc'], hint: 'An RSA key for GnuPG: to sign Git commits, packages or files, or to encrypt with SOPS and GnuPG.' },
   age: { label: 'age', files: ['keys.txt', 'age-public.txt'], hint: 'The simplest choice to encrypt with SOPS or age. It cannot sign.' },
+  pq: {
+    label: 'post-quantum age',
+    files: ['keys-pq.txt', 'age-pq-public.txt'],
+    hint: 'An age key that also resists future quantum computers. It needs sops 3.12 or age 1.3, or later, and cannot be mixed with other keys in one file.',
+  },
 };
 type Kind = keyof typeof KINDS;
 
@@ -129,6 +134,7 @@ export const session = () =>
     kinds: KINDS,
     keyType: 'rsa' as 'rsa' | 'age',
     rsaFormat: 'pem' as 'pem' | 'gpg',
+    ageFormat: 'age' as 'age' | 'pq',
     gpgName: '',
     gpgEmail: '',
     // Text, because it is bound to a select.
@@ -185,7 +191,7 @@ export const session = () =>
       return this.mode === 'keys' ? 'generate' : this.mode;
     },
     get kind(): Kind {
-      return this.keyType === 'age' ? 'age' : this.rsaFormat;
+      return this.keyType === 'age' ? this.ageFormat : this.rsaFormat;
     },
     get files(): KeyFile[] {
       return this.created.find((c) => c.kind === this.kind)?.files ?? [];
@@ -267,7 +273,7 @@ export const session = () =>
       const bits = Number(this.rsaBits) as RsaBits;
       if (this.kind === 'pem') return generateRsaKeyPair(bits);
       if (this.kind === 'gpg') return generateGpgKeyPair(bits, this.gpgName, this.gpgEmail);
-      const { identity, recipient } = await generateKeyPair();
+      const { identity, recipient } = await generateKeyPair(this.kind === 'pq');
       return { privateKey: `${identity}\n`, publicKey: `${recipient}\n` };
     },
 
@@ -280,7 +286,8 @@ export const session = () =>
         if (mode === 'keys') {
           const { kind } = this;
           const { label, files } = KINDS[kind];
-          const size = kind === 'age' ? '' : `, ${this.rsaBits} bits`;
+          const title = kind === 'pq' ? 'Post-quantum age' : label;
+          const size = this.keyType === 'age' ? '' : `, ${this.rsaBits} bits`;
           const { privateKey, publicKey, sshPublicKey } = await this.createKeys();
           if (id === this.run) {
             this.created = [
@@ -289,8 +296,8 @@ export const session = () =>
                 kind,
                 label,
                 files: [
-                  { label: `${label} private key${size}`, name: files[0], text: privateKey, secret: true },
-                  { label: `${label} public key${size}`, name: files[1], text: publicKey, secret: false },
+                  { label: `${title} private key${size}`, name: files[0], text: privateKey, secret: true },
+                  { label: `${title} public key${size}`, name: files[1], text: publicKey, secret: false },
                   ...(sshPublicKey ? [{ label: `${label} public key, SSH format`, name: files[2], text: sshPublicKey, secret: false }] : []),
                 ],
               },

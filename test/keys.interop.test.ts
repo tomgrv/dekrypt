@@ -4,18 +4,19 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decrypt, detectFormat, encrypt, generateGpgKeyPair, generateRsaKeyPair, type Format } from '../src/crypto';
+import { decrypt, detectFormat, encrypt, generateGpgKeyPair, generateKeyPair, generateRsaKeyPair, type Format } from '../src/crypto';
 
 const SOPS = process.env.SOPS_BIN ?? 'sops';
 const has = (command: string) => spawnSync(command, ['--help']).status === 0;
 const [hasSops, hasGpg, hasAge] = [SOPS, 'gpg', 'age'].map(has);
 if (process.env.REQUIRE_SOPS && !(hasSops && hasGpg)) throw new Error('sops and gpg are required but not installed');
 
+const pq = await generateKeyPair(true);
 const rsa = await generateRsaKeyPair(2048);
 const gpg = await generateGpgKeyPair(2048, 'Zoé Test', 'zoe@example.com');
 const home = mkdtempSync(join(tmpdir(), 'dekrypt-keys-'));
 const rsaFile = join(home, 'rsa.pem');
-const env = { PATH: process.env.PATH, HOME: home, GNUPGHOME: home, SOPS_AGE_SSH_PRIVATE_KEY_FILE: rsaFile };
+const env = { PATH: process.env.PATH, HOME: home, GNUPGHOME: home, SOPS_AGE_SSH_PRIVATE_KEY_FILE: rsaFile, SOPS_AGE_KEY: pq.identity };
 const run = (command: string, args: string[], input: string | Uint8Array = '') => execFileSync(command, args, { env, input, stdio: ['pipe', 'pipe', 'pipe'] });
 const bytes = (s: string) => new TextEncoder().encode(s);
 const open = async (file: Uint8Array, key: string) => new TextDecoder().decode(await decrypt(file, detectFormat(file, 'decrypt'), key));
@@ -40,6 +41,11 @@ describe.skipIf(!hasSops)('sops CLI', () => {
     const theirs = run(SOPS, ['encrypt', '--filename-override', 'stdin', '--age', rsa.sshPublicKey.trim(), ...type(f)], s);
     expect((await open(theirs, rsa.privateKey)).trim()).toBe(s.trim());
     expect(run(SOPS, ['decrypt', ...type(f)], await encrypt(bytes(s), f, rsa.publicKey)).toString().trim()).toBe(s.trim());
+  });
+  it.each(FILES)('post-quantum age keys, %s', async (f, s) => {
+    const theirs = run(SOPS, ['encrypt', '--filename-override', 'stdin', '--age', pq.recipient, ...type(f)], s);
+    expect((await open(theirs, pq.identity)).trim()).toBe(s.trim());
+    expect(run(SOPS, ['decrypt', ...type(f)], await encrypt(bytes(s), f, pq.recipient)).toString().trim()).toBe(s.trim());
   });
   it.skipIf(!hasGpg).each(FILES)('GPG keys, %s', async (f, s) => {
     const theirs = run(SOPS, ['encrypt', '--filename-override', 'stdin', '--pgp', fingerprint, ...type(f)], s);

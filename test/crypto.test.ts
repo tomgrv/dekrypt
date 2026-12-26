@@ -5,6 +5,7 @@ import { formatFloat } from '../src/crypto/tree';
 import { resolvePlain } from '../src/crypto/yaml';
 
 const pair = await generateKeyPair();
+const pq = await generateKeyPair(true);
 const rsa = await generateRsaKeyPair(2048);
 const gpg = await generateGpgKeyPair(2048, 'Test', 'test@example.com');
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -127,6 +128,7 @@ describe('keys', () => {
   });
 
   it.each([
+    ['post-quantum age', pq.recipient, pq.identity],
     ['RSA PEM', rsa.publicKey, rsa.privateKey],
     ['RSA in SSH form', `${rsa.sshPublicKey.trim()} me@host\n`, rsa.privateKey],
     ['GPG', gpg.publicKey, gpg.privateKey],
@@ -155,6 +157,10 @@ describe('keys', () => {
     const lines = message.split('\n');
     lines[lines.length - 4] = lines[lines.length - 4].replace(/^./, (c) => (c === 'A' ? 'B' : 'A'));
     await expect(open(lines.join('\n'), 'age', gpg.privateKey)).rejects.toEqual(expect.objectContaining({ code: expect.stringMatching(/integrity|malformed/) }));
+  });
+
+  it('refuses to mix post-quantum keys with others', async () => {
+    for (const other of [pair.recipient, rsa.publicKey, gpg.publicKey]) await expect(parseRecipients(`${pq.recipient}\n${other}`)).rejects.toEqual(code('invalid-key'));
   });
 
   it('refuses keys of the wrong kind', async () => {

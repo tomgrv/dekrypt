@@ -1,4 +1,4 @@
-import { armor, Decrypter, Encrypter, generateX25519Identity, identityToRecipient, type Identity, type Recipient } from 'age-encryption';
+import { armor, Decrypter, Encrypter, generateHybridIdentity, generateX25519Identity, identityToRecipient, type Identity, type Recipient } from 'age-encryption';
 import { fail } from './errors';
 
 export async function ageEncrypt(data: Uint8Array, recipients: (string | Recipient)[]): Promise<string> {
@@ -26,8 +26,8 @@ export async function ageDecrypt(file: string | Uint8Array, identities: (string 
   }
 }
 
-/** Classic keys: post-quantum ones only work with recent versions of sops and age. */
-export async function generateKeyPair(): Promise<{ identity: string; recipient: string }> {
-  const identity = await generateX25519Identity();
+/** Post-quantum keys need sops 3.12 or age 1.3. */
+export async function generateKeyPair(postQuantum = false): Promise<{ identity: string; recipient: string }> {
+  const identity = await (postQuantum ? generateHybridIdentity() : generateX25519Identity());
   return { identity, recipient: await identityToRecipient(identity) };
 }

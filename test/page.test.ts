@@ -108,6 +108,29 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     expect(await output().textContent()).toBe('password: page-secret\n');
   });
 
+  it('uses a post-quantum key, but not with other keys', async () => {
+    await page.selectOption('#key-type', 'age');
+    await button('generate').click();
+    await button('Download keys.txt').waitFor();
+    await page.selectOption('#age-format', 'pq');
+    await button('generate').click();
+    await button('Download keys-pq.txt').waitFor();
+    await mode('encrypt');
+    await page.fill('#input', 'password: page-secret\n');
+    await button('Use new post-quantum age key').click();
+    await button('encrypt').click();
+    const encrypted = (await output().textContent())!;
+    expect(encrypted).toContain('recipient: age1pq1');
+    await button('Use new age key').click();
+    await expect.poll(() => page.locator('#recipients-hint').textContent()).toContain('Do not mix');
+    await mode('decrypt');
+    await page.fill('#input', encrypted);
+    await button('Use new post-quantum age key').click();
+    await button('decrypt').click();
+    await button('Reveal').click();
+    expect(await output().textContent()).toBe('password: page-secret\n');
+  });
+
   it('loads files, downloads the result and reports errors', async () => {
     const upload = (label: string, name: string) => page.getByLabel(label).setInputFiles(join(import.meta.dirname, 'fixtures', name));
     await mode('decrypt');

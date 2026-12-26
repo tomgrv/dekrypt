@@ -85,6 +85,15 @@
                         </select>
                       </div>
                     </template>
+                    <template x-if="keyType === 'age'">
+                      <div>
+                        <label for="age-format" class="mb-2 block font-semibold">Format</label>
+                        <select id="age-format" class="field min-h-11 !w-auto text-sm" aria-describedby="kind-hint" x-model="ageFormat" @change="changed()">
+                          <option value="age">Classic</option>
+                          <option value="pq">Post-quantum</option>
+                        </select>
+                      </div>
+                    </template>
                     <template x-if="keyType === 'rsa'">
                       <div>
                         <label for="rsa-bits" class="mb-2 block font-semibold">Size</label>
@@ -233,6 +242,7 @@
                   <ul class="list-disc space-y-1 pl-5">
                     <li><strong>SOPS files</strong> (YAML, JSON, dotenv, binary): age, RSA and GPG keys, alone or together. Any one of the matching private keys opens the file.</li>
                     <li><strong>age files:</strong> age and RSA keys.</li>
+                    <li><strong>Post-quantum age keys:</strong> SOPS and age files, but never mixed with other kinds of keys.</li>
                     <li><strong>GPG messages:</strong> GPG keys only.</li>
                     <li>With the sops command, set SOPS_AGE_KEY_FILE to an age private key file, or SOPS_AGE_SSH_PRIVATE_KEY_FILE to an RSA one. GPG keys come from your GnuPG keyring.</li>
                   </ul>
