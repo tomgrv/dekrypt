@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Encrypt and decrypt SOPS and age secrets in your browser. Nothing is sent, nothing is stored." />
+    <meta name="description" content="Encrypt and decrypt SOPS and age secrets, and create RSA signing keys, in your browser. Nothing is sent, nothing is stored." />
     <link rel="icon" type="image/svg+xml" href="/src/assets/logo-mark.svg" />
     <title>deKrypt</title>
   </head>
@@ -47,25 +47,25 @@
       </header>
 
       <div class="mx-auto max-w-3xl px-4 pb-16">
-        <p class="mt-6 max-w-prose">Encrypt and decrypt SOPS and age secrets in this tab. Nothing is sent, nothing is stored.</p>
+        <p class="mt-6 max-w-prose">Encrypt and decrypt SOPS and age secrets, or create RSA signing keys, in this tab. Nothing is sent, nothing is stored.</p>
         <p role="status" class="hint mt-1 min-h-5" x-text="status"></p>
         <main @changed="status = ''">
           <!-- One session at a time. A new id replaces the whole element, and every secret with it. -->
           <template x-for="id in [sessionId]" :key="id">
             <div x-data="session" class="mt-4 space-y-8">
-              <fieldset class="grid grid-cols-2 rounded-lg border border-control bg-card p-1">
+              <fieldset class="grid grid-cols-3 rounded-lg border border-control bg-card p-1">
                 <legend class="sr-only">What do you want to do?</legend>
-                <template x-for="m in ['decrypt', 'encrypt']" :key="m">
+                <template x-for="m in ['decrypt', 'encrypt', 'rsa']" :key="m">
                   <label
                     class="flex min-h-11 cursor-pointer items-center justify-center rounded-md font-semibold capitalize has-checked:bg-primary has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
                   >
                     <input type="radio" name="mode" class="sr-only" :value="m" x-model="mode" @change="modeChanged()" />
-                    <span x-text="m"></span>
+                    <span x-text="m === 'rsa' ? 'RSA key' : m"></span>
                   </label>
                 </template>
               </fieldset>
 
-              <section>
+              <section x-show="mode !== 'rsa'">
                 <div class="row">
                   <label for="input" class="font-semibold" x-text="mode === 'decrypt' ? 'Encrypted file' : 'Text or file to encrypt'"></label>
                   <button type="button" class="btn" @click="pick('inputPicker')">Load file</button>
@@ -212,13 +212,63 @@
                 </section>
               </template>
 
+              <template x-if="mode === 'rsa'">
+                <section class="space-y-4">
+                  <h2>New RSA signing key</h2>
+                  <div class="flex flex-wrap gap-4">
+                    <div>
+                      <label for="rsa-kind" class="mb-2 block font-semibold">Key format</label>
+                      <select id="rsa-kind" class="field min-h-11 !w-auto text-sm" aria-describedby="rsa-hint" x-model="rsaKind" @change="changed()">
+                        <option value="pem">PEM</option>
+                        <option value="gpg">GPG</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="rsa-bits" class="mb-2 block font-semibold">Size</label>
+                      <select id="rsa-bits" class="field min-h-11 !w-auto text-sm" x-model="rsaBits" @change="changed()">
+                        <option value="2048">2048 bits</option>
+                        <option value="3072">3072 bits</option>
+                        <option value="4096">4096 bits</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p
+                    id="rsa-hint"
+                    class="hint"
+                    x-text="rsaKind === 'gpg' ? 'For signing Git commits, packages or files with GnuPG.' : 'For signing tokens, files or releases, for example with OpenSSL.'"
+                  ></p>
+                  <template x-if="rsaKind === 'gpg'">
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label for="gpg-name" class="mb-2 block font-semibold">Name</label>
+                        <input id="gpg-name" type="text" class="field min-h-11" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" x-model="gpgName" @input="changed()" />
+                      </div>
+                      <div>
+                        <label for="gpg-email" class="mb-2 block font-semibold">Email</label>
+                        <input
+                          id="gpg-email"
+                          type="text"
+                          inputmode="email"
+                          class="field min-h-11"
+                          autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true"
+                          aria-describedby="gpg-hint"
+                          x-model="gpgEmail"
+                          @input="changed()"
+                        />
+                      </div>
+                      <p id="gpg-hint" class="hint sm:col-span-2">Both are written in the public key. To sign Git commits, use the email of your Git account.</p>
+                    </div>
+                  </template>
+                </section>
+              </template>
+
               <section aria-live="polite">
                 <button
                   type="button"
                   class="btn btn-primary w-full capitalize sm:w-auto sm:px-10"
                   :disabled="busy"
                   @click="submit()"
-                  x-text="busy ? 'Working…' : mode"
+                  x-text="submitLabel"
                 ></button>
                 <template x-if="error">
                   <p role="alert" class="mt-4 rounded-md border border-danger px-3 py-2 text-danger" x-text="error"></p>
@@ -249,6 +299,49 @@
                   </div>
                 </template>
               </section>
+
+              <template x-if="mode === 'rsa' && rsaFiles.length">
+                <section class="space-y-6">
+                  <template x-for="file in rsaFiles" :key="file.name">
+                    <div x-data="{ shown: false }">
+                      <div class="row">
+                        <h2 x-text="file.label"></h2>
+                        <div class="flex flex-wrap gap-2">
+                          <template x-if="file.secret">
+                            <button
+                              type="button"
+                              class="btn"
+                              :aria-pressed="shown"
+                              :aria-label="shown ? 'Hide private key' : 'Reveal private key'"
+                              @click="shown = !shown"
+                              x-text="shown ? 'Hide' : 'Reveal'"
+                            ></button>
+                          </template>
+                          <button
+                            type="button"
+                            class="btn"
+                            x-data="copyButton"
+                            :aria-label="state === 'Copy' ? 'Copy ' + file.name : null"
+                            @click="copy(file.text)"
+                            @blur="state = 'Copy'"
+                            x-text="state"
+                          ></button>
+                          <button type="button" class="btn" :aria-label="'Download ' + file.name" @click="downloadKey(file)">Download</button>
+                        </div>
+                      </div>
+                      <pre
+                        tabindex="0"
+                        :aria-label="file.label"
+                        class="field code max-h-[32rem] overflow-auto"
+                        x-text="file.secret && !shown ? '••••••••••••' : file.text"
+                      ></pre>
+                    </div>
+                  </template>
+                  <p class="text-sm">
+                    Save the private key now: this page forgets it. It has no passphrase, so keep the file somewhere safe. Share only the public key.
+                  </p>
+                </section>
+              </template>
             </div>
           </template>
         </main>
@@ -261,7 +354,7 @@
               before you reconnect.
             </p>
             <ul class="list-disc space-y-1 pl-5">
-              <li>Encryption runs in this tab, with the official age library and your browser's own cryptography.</li>
+              <li>Encryption runs in this tab, with the official age library, OpenPGP.js for GPG keys, and your browser's own cryptography.</li>
               <li>The page's security policy blocks all connections to servers once it has loaded.</li>
               <li>It has no account, no cookies, no analytics, and writes nothing to browser storage.</li>
               <li>Wipe all, leaving the page, or 5 minutes without activity clears every field.</li>

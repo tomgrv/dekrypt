@@ -6,10 +6,13 @@ import {
   DekryptError,
   detectFormat,
   encrypt,
+  generateGpgKeyPair,
   generateKeyPair,
+  generateRsaKeyPair,
   parseRecipients,
   type Format,
   type Mode,
+  type RsaBits,
 } from './crypto';
 
 const IDLE_MS = 5 * 60_000;
@@ -23,7 +26,7 @@ const FORMATS: Record<Format, { label: string; ext: string }> = {
   age: { label: 'age', ext: 'txt' },
 };
 
-const messageOf = (e: unknown) => (e instanceof DekryptError ? e.message : 'Something went wrong while processing this file.');
+const messageOf = (e: unknown) => (e instanceof DekryptError ? e.message : 'Something went wrong.');
 
 const check = (run: () => unknown): string => {
   try {
@@ -84,6 +87,13 @@ export const app = () =>
     },
   });
 
+interface KeyFile {
+  label: string;
+  name: string;
+  text: string;
+  secret: boolean;
+}
+
 interface Output {
   bytes: Uint8Array;
   /** Null when the content is not text. */
@@ -94,7 +104,7 @@ interface Output {
 export const session = () =>
   component({
     formats: FORMATS,
-    mode: 'decrypt' as Mode,
+    mode: 'decrypt' as Mode | 'rsa',
     text: '',
     /** Exact file content. Kept until the text is edited, because a text box normalizes line endings. */
     file: null as Uint8Array | null,
@@ -105,6 +115,12 @@ export const session = () =>
     recipients: '',
     regex: '',
     pair: null as { identity: string; recipient: string } | null,
+    rsaKind: 'pem' as 'pem' | 'gpg',
+    gpgName: '',
+    gpgEmail: '',
+    // Text, because it is bound to a select.
+    rsaBits: '3072',
+    rsaFiles: [] as KeyFile[],
     output: null as Output | null,
     revealed: false,
     error: '',
@@ -128,7 +144,7 @@ export const session = () =>
     // Stored rather than computed on demand: it reads the whole input, and the page uses it in several places.
     detect() {
       const bytes = this.bytes();
-      this.detected = bytes.length ? detectFormat(bytes, this.mode) : null;
+      this.detected = bytes.length && this.mode !== 'rsa' ? detectFormat(bytes, this.mode) : null;
     },
     modeChanged() {
       this.changed();
@@ -149,6 +165,10 @@ export const session = () =>
     },
     get inputPlaceholder(): string {
       return this.file?.length && !this.text ? `Binary file loaded (${this.file.length} bytes)` : 'Paste here, or drop a file';
+    },
+    get submitLabel(): string {
+      if (this.busy) return 'Working…';
+      return this.mode === 'rsa' ? 'generate' : this.mode;
     },
     get recipientError(): string {
       return this.recipients.trim() ? check(() => parseRecipients(this.recipients)) : '';
@@ -228,6 +248,19 @@ export const session = () =>
       this.busy = true;
       try {
         const { mode } = this;
+        if (mode === 'rsa') {
+          this.rsaFiles = [];
+          const bits = Number(this.rsaBits) as RsaBits;
+          const gpg = this.rsaKind === 'gpg';
+          const { privateKey, publicKey } = await (gpg ? generateGpgKeyPair(bits, this.gpgName, this.gpgEmail) : generateRsaKeyPair(bits));
+          if (id === this.run) {
+            this.rsaFiles = [
+              { label: `${gpg ? 'GPG' : 'PEM'} private key, ${bits} bits`, name: gpg ? 'gpg-private.asc' : 'rsa-private.pem', text: privateKey, secret: true },
+              { label: `${gpg ? 'GPG' : 'PEM'} public key, ${bits} bits`, name: gpg ? 'gpg-public.asc' : 'rsa-public.pem', text: publicKey, secret: false },
+            ];
+          }
+          return;
+        }
         const format = this.format ?? 'yaml';
         const bytes =
           mode === 'decrypt'
@@ -246,13 +279,13 @@ export const session = () =>
     download() {
       if (!this.output) return;
       const { bytes, format } = this.output;
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download =
-        this.mode === 'decrypt' ? `decrypted.${FORMATS[format].ext}` : format === 'age' ? 'encrypted.age' : `encrypted.${format === 'binary' ? 'json' : FORMATS[format].ext}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      save(
+        new Uint8Array(bytes),
+        this.mode === 'decrypt' ? `decrypted.${FORMATS[format].ext}` : format === 'age' ? 'encrypted.age' : `encrypted.${format === 'binary' ? 'json' : FORMATS[format].ext}`,
+      );
+    },
+    downloadKey(file: KeyFile) {
+      save(file.text, file.name);
     },
   });
 
@@ -266,6 +299,15 @@ export const copyButton = () =>
       );
     },
   });
+
+function save(content: BlobPart, name: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /** Empties the picker, so that picking the same file again works. */
 function takeFile(event: Event): File | undefined {

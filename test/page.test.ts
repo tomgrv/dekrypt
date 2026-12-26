@@ -2,9 +2,10 @@
  * Drives the built page in Chrome, with its security policy. The markup's expressions are not type-checked,
  * so any that Alpine refuses must fail here. Skipped when Chrome is not installed.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build, preview, type PreviewServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -105,6 +106,76 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     const [download] = await Promise.all([page.waitForEvent('download'), button('Download').click()]);
     expect(download.suggestedFilename()).toBe('decrypted.txt');
     expect(readFileSync(await download.path(), 'utf8')).toContain('fixture-secret');
+  });
+
+  it('creates an RSA key pair that OpenSSL can sign and verify with', async () => {
+    await mode('RSA key');
+    await page.selectOption('#rsa-bits', '2048');
+    await button('generate').click();
+    const dir = mkdtempSync(join(tmpdir(), 'dekrypt-rsa-'));
+    try {
+      const [priv, pub, message, signature] = ['rsa-private.pem', 'rsa-public.pem', 'message', 'signature'].map((name) => join(dir, name));
+      for (const path of [priv, pub]) {
+        const [download] = await Promise.all([page.waitForEvent('download'), button(`Download ${basename(path)}`).click()]);
+        expect(download.suggestedFilename()).toBe(basename(path));
+        await download.saveAs(path);
+      }
+      writeFileSync(message, 'signed');
+      const openssl = (...args: string[]) => execFileSync('openssl', args, { encoding: 'utf8' });
+      expect(openssl('pkey', '-in', priv, '-check', '-noout')).toContain('Key is valid');
+      expect(openssl('pkey', '-in', pub, '-pubin', '-text', '-noout')).toContain('2048 bit');
+      for (const padding of ['pkcs1', 'pss']) {
+        const options = ['-sha256', '-sigopt', `rsa_padding_mode:${padding}`];
+        openssl('dgst', ...options, '-sign', priv, '-out', signature, message);
+        expect(openssl('dgst', ...options, '-verify', pub, '-signature', signature, message)).toContain('Verified OK');
+      }
+
+      const secret = readFileSync(priv, 'utf8').split('\n')[1];
+      expect(await page.content()).not.toContain(secret);
+      await button('Reveal private key').click();
+      expect(await output().first().textContent()).toBe(readFileSync(priv, 'utf8'));
+      await button('Wipe all').click();
+      await expect.poll(() => output().count()).toBe(0);
+      expect(await page.content()).not.toContain(secret);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('creates a GPG key pair that GnuPG can sign and verify with', async () => {
+    await mode('RSA key');
+    await page.selectOption('#rsa-kind', 'gpg');
+    await page.selectOption('#rsa-bits', '2048');
+    await page.fill('#gpg-name', 'Zoé Test');
+    await page.fill('#gpg-email', 'wrong');
+    await button('generate').click();
+    expect(await page.getByRole('alert').textContent()).toContain('email');
+    await page.fill('#gpg-email', 'zoe@example.com');
+    await button('generate').click();
+    const homes = ['signer', 'verifier'].map(() => mkdtempSync(join(tmpdir(), 'dekrypt-gpg-')));
+    const gpg = (home: string, ...args: string[]) =>
+      execFileSync('gpg', ['--homedir', home, '--batch', '--status-fd', '1', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      const [signer, verifier] = homes;
+      const [message, signature] = ['message', 'signature'].map((name) => join(signer, name));
+      for (const [home, name] of [[signer, 'gpg-private.asc'], [verifier, 'gpg-public.asc']]) {
+        const [download] = await Promise.all([page.waitForEvent('download'), button(`Download ${name}`).click()]);
+        await download.saveAs(join(home, name));
+        gpg(home, '--import', join(home, name));
+      }
+      expect(gpg(signer, '--list-secret-keys', '--with-colons')).toMatch(/^sec:[^:]*:2048:1:.*:scSC:/m);
+      writeFileSync(message, 'signed');
+      gpg(signer, '--output', signature, '--detach-sign', message);
+      expect(gpg(verifier, '--verify', signature, message)).toMatch(/GOODSIG \w+ Zoé Test <zoe@example.com>/);
+    } finally {
+      for (const home of homes) {
+        try {
+          execFileSync('gpgconf', ['--homedir', home, '--kill', 'all']);
+        } finally {
+          rmSync(home, { recursive: true, force: true });
+        }
+      }
+    }
   });
 
   const wipes: Record<string, () => Promise<unknown>> = {

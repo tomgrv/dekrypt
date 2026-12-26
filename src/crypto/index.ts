@@ -4,6 +4,8 @@ import { decodeUtf8, sopsDecrypt, sopsEncrypt, type SopsFormat } from './sops';
 
 export { compileRegex, decodeUtf8 } from './sops';
 export { generateKeyPair, parseRecipients } from './age';
+export { generateGpgKeyPair } from './gpg';
+export { generateRsaKeyPair, type RsaBits } from './rsa';
 export { DekryptError } from './errors';
 
 export type Format = SopsFormat | 'age';

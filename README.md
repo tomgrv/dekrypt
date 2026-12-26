@@ -1,6 +1,6 @@
 # deKrypt
 
-Encrypt and decrypt [SOPS](https://github.com/getsops/sops) files and [age](https://age-encryption.org) text in your browser. Nothing is sent, nothing is stored.
+Encrypt and decrypt [SOPS](https://github.com/getsops/sops) files and [age](https://age-encryption.org) text in your browser, and create RSA signing keys. Nothing is sent, nothing is stored.
 
 **Open it: https://perspikapps.github.io/dekrypt/**
 
@@ -11,6 +11,7 @@ With real secrets, load the page, go offline, then enter your key.
 - SOPS files in YAML, JSON, dotenv and binary form, with age keys (`age1...` and post-quantum `age1pq1...`).
 - Plain age files, armored or binary.
 - The `encrypted_regex`, `unencrypted_regex`, `encrypted_suffix`, `unencrypted_suffix` and `mac_only_encrypted` settings when decrypting. `encrypted_regex` when encrypting.
+- New RSA signing key pairs of 2048, 3072 or 4096 bits, as PEM files (PKCS#8 and SPKI) or as a GPG key. They have no passphrase, and the GPG key has no expiry date: `gpg --edit-key` can add both.
 
 It refuses, with a message, what it cannot do correctly: PGP or cloud KMS keys only, Shamir key groups, comment rules, INI files, YAML custom tags.
 
@@ -34,6 +35,8 @@ npm run preview
 ## How it is built
 
 One static page: the markup is in `index.html`, styled with [Tailwind CSS](https://tailwindcss.com), and its behavior is in `src/app.ts`, with [Alpine.js](https://alpinejs.dev). It uses Alpine's CSP build, because the standard one needs `unsafe-eval`, which the page's security policy blocks. That build accepts only simple expressions in the markup, so anything longer belongs in `src/app.ts`.
+
+GPG keys are made by [OpenPGP.js](https://openpgpjs.org), which is under the LGPL 3.0 or later.
 
 ## Tests
 
