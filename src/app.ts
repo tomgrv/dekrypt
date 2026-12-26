@@ -337,6 +337,30 @@ export const copyButton = () =>
     },
   });
 
+const PLACES = ['in Tours', 'in Bristol', 'on the train', 'in parallel'];
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The typing effect of the perspikapps.fr footer. */
+export const typewriter = () =>
+  component({
+    text: PLACES[0],
+    async init() {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      this.text = '';
+      for (let i = 0; ; i = (i + 1) % PLACES.length) {
+        for (const char of PLACES[i]) {
+          await wait(75);
+          this.text += char;
+        }
+        await wait(2300);
+        while (this.text) {
+          await wait(40);
+          this.text = this.text.slice(0, -1);
+        }
+      }
+    },
+  });
+
 function save(content: BlobPart, name: string) {
   const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
   const a = document.createElement('a');
