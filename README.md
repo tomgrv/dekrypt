@@ -41,6 +41,13 @@ One static page: the markup is in `index.html`, styled with [Tailwind CSS](https
 
 Any file with `.enc` in its name in `test/fixtures` is decrypted with `test/fixtures/keys.txt`, and must contain the text `fixture-secret`. The keys there are public, so never use them for anything else.
 
+## Contributing
+
+Open the repository in its [dev container](https://containers.dev): it brings Node.js, `sops`, `age` and the git tooling from [tomgrv/devcontainer-features](https://github.com/tomgrv/devcontainer-features).
+
+- `develop` takes the ongoing work: open pull requests against it, with a [Conventional Commits](https://www.conventionalcommits.org) title.
+- `main` is what is published. Do not push to it: run the **Release Prod** workflow, which merges `develop` into `main`, tags the version and publishes the page.
+
 ## Branding
 
 The logo, colors and fonts come from [perspikapps.github.io](https://github.com/perspikapps/perspikapps.github.io). They are not covered by the MIT license of the code: the Perspikapps and Alaudida logos and the Octarine font keep their own terms. Manrope is under the SIL Open Font License.

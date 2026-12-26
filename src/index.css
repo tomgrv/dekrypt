@@ -1,4 +1,7 @@
-@import 'tailwindcss';
+/* Scan the app only, not the documents in .agents and other tooling folders. */
+@import 'tailwindcss' source(none);
+@source '../index.html';
+@source './**/*.ts';
 
 /*
  * Perspikapps brand, from perspikapps/perspikapps.github.io (src/styles.css).
