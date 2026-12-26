@@ -1,3 +1,5 @@
+<!-- @format -->
+
 # deKrypt
 
 Create keys, and encrypt and decrypt [SOPS](https://github.com/getsops/sops), [age](https://age-encryption.org) and GPG files in your browser. Nothing is sent, nothing is stored.
@@ -15,12 +17,12 @@ With real secrets, load the page, go offline, then enter your key.
 
 ## Keys
 
-| Type | Created as | Accepted | Signs | Encrypts |
-| --- | --- | --- | --- | --- |
-| age | `age1...` | `age1...` | no | SOPS, age |
-| age, post-quantum | `age1pq1...` | `age1pq1...` | no | SOPS, age |
-| RSA, PEM | PKCS#8 and SPKI, plus the SSH form of the public key | also `ssh-rsa ...` public keys | yes, with OpenSSL | SOPS, age |
-| RSA, GPG | signing key with an encryption subkey | any GPG key without a passphrase | yes, with GnuPG | SOPS, GPG |
+| Type              | Created as                                           | Accepted                         | Signs             | Encrypts  |
+| ----------------- | ---------------------------------------------------- | -------------------------------- | ----------------- | --------- |
+| age               | `age1...`                                            | `age1...`                        | no                | SOPS, age |
+| age, post-quantum | `age1pq1...`                                         | `age1pq1...`                     | no                | SOPS, age |
+| RSA, PEM          | PKCS#8 and SPKI, plus the SSH form of the public key | also `ssh-rsa ...` public keys   | yes, with OpenSSL | SOPS, age |
+| RSA, GPG          | signing key with an encryption subkey                | any GPG key without a passphrase | yes, with GnuPG   | SOPS, GPG |
 
 RSA keys have 2048, 3072 or 4096 bits. New keys have no passphrase, and GPG keys have no expiry date: `gpg --edit-key` can add both.
 
