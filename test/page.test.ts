@@ -44,7 +44,9 @@ describe.skipIf(!browser)('page', { timeout: 30_000 }, () => {
     page.on('pageerror', (e) => problems.push(e.message));
     page.on('console', (m) => problems.push(m.text()));
     await page.clock.install();
-    await page.goto(url, { waitUntil: 'networkidle' });
+    // On a slow machine the network can look idle while the script starts, before the fonts are requested.
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForLoadState('networkidle');
     requests = [];
     page.on('request', (r) => void (r.url().startsWith('blob:') || requests.push(r.url())));
   });
